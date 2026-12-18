@@ -6,17 +6,31 @@ const path = require('path');
 const { URL } = require('url');
 const { classifyPath, STUDIO_PREFIXES, LOCAL_OS_PATHS } = require('./routes');
 
-const SKIP_DIRS = new Set([
+const ALWAYS_SKIP_DIRS = new Set([
   'node_modules',
   '.git',
   '.cursor',
+  'dist',
+  'coverage',
+]);
+
+const ROOT_ONLY_SKIP_DIRS = new Set([
   'output',
   'media',
   'FM',
   'FX',
   'Kick',
-  'dist',
-  'coverage',
+]);
+
+const SCANNABLE_EXTENSIONS = new Set([
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.ts',
+  '.tsx',
+  '.jsx',
+  '.vue',
+  '.html',
 ]);
 
 const SKIP_FILES = new Set([
@@ -63,8 +77,8 @@ function extractApiPaths(source) {
   return [...found].sort((a, b) => a.localeCompare(b));
 }
 
-function shouldSkipDir(name) {
-  return SKIP_DIRS.has(name);
+function shouldSkipDir(name, depth = 0) {
+  return ALWAYS_SKIP_DIRS.has(name) || (depth === 0 && ROOT_ONLY_SKIP_DIRS.has(name));
 }
 
 function shouldSkipFile(fullPath) {
@@ -73,7 +87,7 @@ function shouldSkipFile(fullPath) {
     return true;
   }
   const ext = path.extname(base).toLowerCase();
-  return ext !== '.js' && ext !== '.html';
+  return !SCANNABLE_EXTENSIONS.has(ext);
 }
 
 function walkFiles(root, options = {}) {
@@ -97,7 +111,7 @@ function walkFiles(root, options = {}) {
         truncated = true;
         return;
       }
-      if (shouldSkipDir(name)) {
+      if (shouldSkipDir(name, depth)) {
         continue;
       }
       const full = path.join(dir, name);
@@ -155,17 +169,27 @@ function collectEndpoints(root, options = {}) {
   };
 }
 
-function requestOnce(origin, pathname, method) {
+function requestOnce(origin, pathname, method, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 2500;
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(result);
+    };
+
     let target;
     try {
       target = new URL(pathname, origin);
     } catch (error) {
-      resolve({ origin, pathname, method, status: 0, ok: false, error: error.message, down: true });
+      finish({ origin, pathname, method, status: 0, ok: false, error: error.message, down: true });
       return;
     }
     if (target.protocol !== 'http:') {
-      resolve({
+      finish({
         origin,
         pathname,
         method,
@@ -184,28 +208,35 @@ function requestOnce(origin, pathname, method) {
         port: target.port || 80,
         path: `${target.pathname}${target.search}`,
         method,
-        timeout: 2500,
+        timeout: timeoutMs,
       }, (res) => {
         res.resume();
-        resolve({
+        const status = res.statusCode || 0;
+        const hasAllowHeader = Boolean(
+          res.headers && (res.headers.allow || res.headers['access-control-allow-methods']),
+        );
+        const ok = String(method).toUpperCase() === 'OPTIONS'
+          ? (status === 204 || (status === 200 && hasAllowHeader))
+          : (status >= 200 && status < 300);
+        finish({
           origin,
           pathname,
           method,
-          status: res.statusCode,
-          ok: res.statusCode !== 404,
+          status,
+          ok,
           down: false,
         });
       });
     } catch (error) {
-      resolve({ origin, pathname, method, status: 0, ok: false, error: error.message, down: true });
+      finish({ origin, pathname, method, status: 0, ok: false, error: error.message, down: true });
       return;
     }
     req.on('timeout', () => {
       req.destroy();
-      resolve({ origin, pathname, method, status: 0, ok: false, error: 'timeout', down: true });
+      finish({ origin, pathname, method, status: 0, ok: false, error: 'timeout', down: true });
     });
     req.on('error', (error) => {
-      resolve({
+      finish({
         origin,
         pathname,
         method,
@@ -219,22 +250,52 @@ function requestOnce(origin, pathname, method) {
   });
 }
 
-async function probeEndpoints(endpoints, osOrigin, studioOrigin) {
-  const osHealth = await requestOnce(osOrigin, '/api/os/health', 'GET');
-  const studioHealth = await requestOnce(studioOrigin, '/api/health', 'GET');
-  const probes = [];
+async function probeEndpoints(endpoints, osOrigin, studioOrigin, options = {}) {
+  const [osHealth, studioHealth] = await Promise.all([
+    requestOnce(osOrigin, '/api/os/health', 'GET', options),
+    requestOnce(studioOrigin, '/api/health', 'GET', options),
+  ]);
 
-  for (const item of endpoints) {
-    if (item.kind === 'ollama' || item.kind === 'not-api') {
-      continue;
-    }
-    const options = await requestOnce(osOrigin, item.endpoint, 'OPTIONS');
-    probes.push({
-      endpoint: item.endpoint,
-      kind: item.kind,
-      options,
-    });
+  const items = endpoints.filter((item) => item.kind !== 'ollama' && item.kind !== 'not-api');
+  if (osHealth.down) {
+    return {
+      os: osHealth,
+      studio: studioHealth,
+      probes: items.map((item) => ({
+        endpoint: item.endpoint,
+        kind: item.kind,
+        options: {
+          origin: osOrigin,
+          pathname: item.endpoint,
+          method: 'OPTIONS',
+          status: 0,
+          ok: false,
+          error: osHealth.error || 'OS server down',
+          down: true,
+        },
+      })),
+    };
   }
+
+  const probes = new Array(items.length);
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? 8, items.length || 1));
+  let cursor = 0;
+
+  async function worker() {
+    while (cursor < items.length) {
+      const idx = cursor;
+      cursor += 1;
+      const item = items[idx];
+      const opts = await requestOnce(osOrigin, item.endpoint, 'OPTIONS', options);
+      probes[idx] = {
+        endpoint: item.endpoint,
+        kind: item.kind,
+        options: opts,
+      };
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
   return {
     os: osHealth,
@@ -397,6 +458,7 @@ function printReport(report) {
 
 module.exports = {
   EXTRACT_PATTERNS,
+  SCANNABLE_EXTENSIONS,
   extractApiPaths,
   normalizeEndpoint,
   collectEndpoints,
@@ -404,6 +466,9 @@ module.exports = {
   runScan,
   walkFiles,
   requestOnce,
+  probeEndpoints,
+  shouldSkipFile,
+  shouldSkipDir,
 };
 
 if (require.main === module) {

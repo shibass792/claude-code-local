@@ -1,6 +1,7 @@
 'use strict';
 
 const http = require('http');
+const crypto = require('crypto');
 const { URL } = require('url');
 const {
   STUDIO_PREFIXES,
@@ -13,18 +14,64 @@ const {
 } = require('./routes');
 const { buildScanReport } = require('./scan');
 
-const CORS_HEADERS = Object.freeze({
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type,X-Filename,X-Background-Id',
-});
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const EPHEMERAL_BRIDGE_TOKEN = crypto.randomBytes(24).toString('hex');
 
-const JSON_HEADERS = Object.freeze({
-  'Content-Type': 'application/json; charset=utf-8',
-  ...CORS_HEADERS,
-  'Cache-Control': 'no-store',
-  'X-Content-Type-Options': 'nosniff',
-});
+function getBridgeToken() {
+  return process.env.OS_BRIDGE_TOKEN || process.env.STUDIO_API_TOKEN || EPHEMERAL_BRIDGE_TOKEN;
+}
+
+function isAllowedOrigin(origin) {
+  if (!origin) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(String(origin));
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+  if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]') {
+    return true;
+  }
+  const extra = String(process.env.OS_BRIDGE_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return extra.includes(parsed.origin);
+}
+
+function corsHeadersFor(req) {
+  const headers = {
+    'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Studio-Token,X-Os-Bridge-Token,X-Filename,X-Background-Id',
+    Allow: 'GET,POST,PUT,DELETE,OPTIONS',
+  };
+  const origin = req?.headers?.origin;
+  if (origin && isAllowedOrigin(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers.Vary = 'Origin';
+  }
+  return headers;
+}
+
+function isWriteAuthorized(req) {
+  const authHeader = String(req?.headers?.authorization || '');
+  const match = authHeader.match(/^\s*Bearer\s+(.+)\s*$/i);
+  const supplied = match
+    ? match[1].trim()
+    : String(req?.headers?.['x-os-bridge-token'] || req?.headers?.['x-studio-token'] || '').trim();
+  const expected = getBridgeToken();
+  if (!supplied || !expected) {
+    return false;
+  }
+  const a = Buffer.from(supplied, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 const BLOCKED_PROXY_HEADERS = new Set([
   'connection',
@@ -38,11 +85,22 @@ const BLOCKED_PROXY_HEADERS = new Set([
   'location',
   'refresh',
   'content-location',
+  'access-control-allow-origin',
+  'access-control-allow-credentials',
+  'access-control-allow-methods',
+  'access-control-allow-headers',
 ]);
 
-function sendJson(res, status, payload) {
+function sendJson(res, status, payload, req) {
+  const cors = corsHeadersFor(req);
+  const headers = {
+    'Content-Type': 'application/json; charset=utf-8',
+    ...cors,
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+  };
   if (typeof res.setHeader === 'function') {
-    for (const [key, value] of Object.entries(JSON_HEADERS)) {
+    for (const [key, value] of Object.entries(headers)) {
       res.setHeader(key, value);
     }
   }
@@ -52,7 +110,7 @@ function sendJson(res, status, payload) {
       return;
     }
     if (typeof res.writeHead === 'function' && !res.headersSent) {
-      res.writeHead(204, { ...CORS_HEADERS });
+      res.writeHead(204, cors);
     }
     res.end();
     return;
@@ -63,13 +121,13 @@ function sendJson(res, status, payload) {
   }
   const body = JSON.stringify(payload);
   if (typeof res.writeHead === 'function' && !res.headersSent) {
-    res.writeHead(status, { ...JSON_HEADERS });
+    res.writeHead(status, headers);
   }
   res.end(body);
 }
 
-function sendCors204(res) {
-  sendJson(res, 204, { ok: true });
+function sendCors204(res, req) {
+  sendJson(res, 204, { ok: true }, req);
 }
 
 function probeStudio(origin, timeoutMs = 1500) {
@@ -89,21 +147,31 @@ function probeStudio(origin, timeoutMs = 1500) {
       finish({ up: false, status: 0, error: error.message, origin });
       return;
     }
-    const req = http.request({
-      protocol: target.protocol,
-      hostname: target.hostname,
-      port: target.port || 80,
-      path: target.pathname,
-      method: 'GET',
-      timeout: timeoutMs,
-    }, (res) => {
-      res.resume();
-      finish({
-        up: res.statusCode !== 404 && res.statusCode < 500,
-        status: res.statusCode,
-        origin,
+    if (target.protocol !== 'http:') {
+      finish({ up: false, status: 0, error: `unsupported protocol ${target.protocol}`, origin });
+      return;
+    }
+    let req;
+    try {
+      req = http.request({
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port || 80,
+        path: target.pathname,
+        method: 'GET',
+        timeout: timeoutMs,
+      }, (res) => {
+        res.resume();
+        finish({
+          up: res.statusCode !== 404 && res.statusCode < 500,
+          status: res.statusCode,
+          origin,
+        });
       });
-    });
+    } catch (error) {
+      finish({ up: false, status: 0, error: error.message, origin });
+      return;
+    }
     req.on('timeout', () => {
       req.destroy();
       finish({ up: false, status: 0, error: 'timeout', origin });
@@ -186,11 +254,13 @@ function studioProxyTarget(reqUrl) {
   };
 }
 
-function sanitizeProxyHeaders(headers) {
+function sanitizeProxyHeaders(headers, req) {
   const out = {
-    'access-control-allow-origin': '*',
     'x-content-type-options': 'nosniff',
   };
+  for (const [key, value] of Object.entries(corsHeadersFor(req))) {
+    out[key.toLowerCase()] = value;
+  }
   for (const [key, value] of Object.entries(headers || {})) {
     if (BLOCKED_PROXY_HEADERS.has(String(key).toLowerCase())) {
       continue;
@@ -201,6 +271,21 @@ function sanitizeProxyHeaders(headers) {
 }
 
 function proxyToStudio(req, res) {
+  const reqOrigin = req.headers?.origin;
+  if (reqOrigin && !isAllowedOrigin(reqOrigin)) {
+    sendJson(res, 403, { ok: false, mock: false, error: 'Forbidden origin' }, req);
+    return;
+  }
+  const method = String(req.method || 'GET').toUpperCase();
+  if (WRITE_METHODS.has(method) && !isWriteAuthorized(req)) {
+    sendJson(res, 401, {
+      ok: false,
+      mock: false,
+      error: 'Unauthorized: authorization token required for write requests',
+    }, req);
+    return;
+  }
+
   const origin = studioOrigin();
   const target = studioProxyUrl(req.url);
   if (
@@ -208,7 +293,7 @@ function proxyToStudio(req, res) {
     || target.protocol !== 'http:'
     || (target.hostname !== '127.0.0.1' && target.hostname !== 'localhost')
   ) {
-    sendJson(res, 400, { ok: false, mock: false, error: 'Invalid URL' });
+    sendJson(res, 400, { ok: false, mock: false, error: 'Invalid URL' }, req);
     return;
   }
 
@@ -221,7 +306,7 @@ function proxyToStudio(req, res) {
     headers,
     timeout: timeoutMs,
   }, (proxyRes) => {
-    const outHeaders = sanitizeProxyHeaders(proxyRes.headers);
+    const outHeaders = sanitizeProxyHeaders(proxyRes.headers, req);
     if (typeof res.writeHead === 'function' && !res.headersSent) {
       res.writeHead(proxyRes.statusCode || 502, outHeaders);
     }
@@ -245,7 +330,7 @@ function proxyToStudio(req, res) {
       error: `Studio API not running on ${origin}`,
       studio: origin,
       detail: error,
-    });
+    }, req);
   };
 
   proxyReq.on('timeout', () => {
@@ -265,7 +350,7 @@ function proxyToStudio(req, res) {
 
 async function dispatchLocal(req, res, pathname) {
   if (pathname === '/api/os/health' || pathname === '/api/ops/health') {
-    sendJson(res, 200, await localHealth());
+    sendJson(res, 200, await localHealth(), req);
     return;
   }
   if (pathname === '/api/os/scan') {
@@ -273,35 +358,48 @@ async function dispatchLocal(req, res, pathname) {
     sendJson(res, 200, buildScanReport({
       root,
       probe: false,
-    }));
+    }), req);
     return;
   }
-  sendJson(res, 404, { ok: false, mock: false, error: 'Unknown OS route' });
+  sendJson(res, 404, { ok: false, mock: false, error: 'Unknown OS route' }, req);
 }
 
 function tryHandleOsBridge(req, res) {
   const pathname = pathnameOf(req.url);
   const method = String(req.method || 'GET').toUpperCase();
+  const isLocalOs = pathname === '/api/os/health' || pathname === '/api/os/scan' || pathname === '/api/ops/health';
+  const isProxy = !isLocalOs && isStudioProxyPath(pathname);
 
-  if (pathname === '/api/os/health' || pathname === '/api/os/scan' || pathname === '/api/ops/health') {
-    if (method === 'OPTIONS') {
-      sendCors204(res);
-      return true;
-    }
-    Promise.resolve(dispatchLocal(req, res, pathname)).catch((error) => {
-      if (!res.headersSent) {
-        sendJson(res, 500, { ok: false, mock: false, error: error.message });
-      }
-    });
-    return true;
-  }
-
-  if (!isStudioProxyPath(pathname)) {
+  if (!isLocalOs && !isProxy) {
     return false;
   }
 
+  const origin = req.headers?.origin;
+  if (origin && !isAllowedOrigin(origin)) {
+    sendJson(res, 403, { ok: false, mock: false, error: 'Forbidden origin' }, req);
+    return true;
+  }
+
   if (method === 'OPTIONS') {
-    sendCors204(res);
+    sendCors204(res, req);
+    return true;
+  }
+
+  if (WRITE_METHODS.has(method) && !isWriteAuthorized(req)) {
+    sendJson(res, 401, {
+      ok: false,
+      mock: false,
+      error: 'Unauthorized: authorization token required for write requests',
+    }, req);
+    return true;
+  }
+
+  if (isLocalOs) {
+    Promise.resolve(dispatchLocal(req, res, pathname)).catch((error) => {
+      if (!res.headersSent) {
+        sendJson(res, 500, { ok: false, mock: false, error: error.message }, req);
+      }
+    });
     return true;
   }
 
@@ -339,4 +437,8 @@ module.exports = {
   tryHandleOsBridge,
   mountOsBridge,
   classifyPath,
+  getBridgeToken,
+  isAllowedOrigin,
+  isWriteAuthorized,
+  corsHeadersFor,
 };

@@ -8,9 +8,10 @@ const HEALTH_PATH = '/api/os/health';
 const SB_DAW_HEALTH = 'explicit health-check path: /api/sb-daw/jobs/';
 
 function expressSnippet(relRequire) {
+  const lit = JSON.stringify(relRequire);
   return [
     `// ${MARKER}`,
-    `const { mountOsBridge, tryHandleOsBridge } = require('${relRequire}');`,
+    `const { mountOsBridge, tryHandleOsBridge } = require(${lit});`,
     `if (typeof app !== 'undefined' && app && typeof app.use === 'function') {`,
     `  mountOsBridge(app);`,
     `}`,
@@ -20,9 +21,10 @@ function expressSnippet(relRequire) {
 }
 
 function rawSnippet(relRequire) {
+  const lit = JSON.stringify(relRequire);
   return [
     `  // ${MARKER}`,
-    `  if (require('${relRequire}').tryHandleOsBridge(req, res)) return;`,
+    `  if (require(${lit}).tryHandleOsBridge(req, res)) return;`,
     `  // explicit health-check path: ${HEALTH_PATH}`,
     '',
   ].join('\n');
@@ -132,6 +134,8 @@ function findServerJs(root) {
 module.exports = {
   MARKER,
   HEALTH_PATH,
+  expressSnippet,
+  rawSnippet,
   patchServerSource,
   patchServerFile,
   findServerJs,

@@ -6,10 +6,25 @@ const fs = require('fs');
 const http = require('http');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 const { classifyPath, isStudioProxyPath, STUDIO_PREFIXES } = require('./routes');
 const crypto = require('crypto');
-const { EXTRACT_PATTERNS, extractApiPaths, collectEndpoints, buildScanReport, walkFiles, requestOnce } = require('./scan');
-const { tryHandleOsBridge, studioProxyTarget, sanitizeProxyHeaders } = require('./proxy');
+const {
+  EXTRACT_PATTERNS,
+  extractApiPaths,
+  collectEndpoints,
+  buildScanReport,
+  walkFiles,
+  requestOnce,
+  probeEndpoints,
+} = require('./scan');
+const {
+  tryHandleOsBridge,
+  studioProxyTarget,
+  sanitizeProxyHeaders,
+  probeStudio,
+  getBridgeToken,
+} = require('./proxy');
 const { createOsServer, listenOsBridge, BIND_HOST } = require('./listen');
 const { patchServerSource, patchServerFile } = require('./patch-server');
 const { applyOsBridge } = require('./apply');
@@ -284,7 +299,9 @@ test('POST body is forwarded to Studio API', async () => {
     }
   });
   try {
-    const posted = await request(osServer, 'POST', '/api/hooks', { topic: 'drop' });
+    const posted = await request(osServer, 'POST', '/api/hooks', { topic: 'drop' }, {
+      Authorization: `Bearer ${getBridgeToken()}`,
+    });
     assert.equal(posted.status, 200);
     assert.equal(posted.json.echo.topic, 'drop');
     assert.match(received, /drop/);
@@ -475,4 +492,211 @@ test('Windows installer scripts are ASCII so PowerShell 5.1 does not eat quotes'
       assert.ok(bytes[i] <= 127, `${path.basename(filePath)} has non-ASCII at byte ${i}`);
     }
   }
+});
+
+test('scan collects /api calls from .ts, .tsx, .jsx, .mjs, and .vue files', () => {
+  const dir = tempDir('scan-exts-');
+  try {
+    fs.writeFileSync(path.join(dir, 'a.ts'), "fetch('/api/from-ts')\n");
+    fs.writeFileSync(path.join(dir, 'b.tsx'), "fetch('/api/from-tsx')\n");
+    fs.writeFileSync(path.join(dir, 'c.jsx'), "fetch('/api/from-jsx')\n");
+    fs.writeFileSync(path.join(dir, 'd.mjs'), "fetch('/api/from-mjs')\n");
+    fs.writeFileSync(path.join(dir, 'e.vue'), "<script>fetch('/api/from-vue')</script>\n");
+    const { endpoints } = collectEndpoints(dir);
+    const names = endpoints.map((e) => e.endpoint);
+    for (const expected of ['/api/from-ts', '/api/from-tsx', '/api/from-jsx', '/api/from-mjs', '/api/from-vue']) {
+      assert.ok(names.includes(expected), `missing ${expected}`);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('scan keeps nested src/media and src/output while skipping root media and output dirs', () => {
+  const dir = tempDir('scan-dirs-');
+  try {
+    fs.mkdirSync(path.join(dir, 'src', 'media'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'src', 'output'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'media'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'output'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src', 'media', 'player.js'), "fetch('/api/src-media')\n");
+    fs.writeFileSync(path.join(dir, 'src', 'output', 'export.ts'), "fetch('/api/src-output')\n");
+    fs.writeFileSync(path.join(dir, 'media', 'skip.js'), "fetch('/api/root-media')\n");
+    fs.writeFileSync(path.join(dir, 'output', 'skip.js'), "fetch('/api/root-output')\n");
+
+    const { endpoints } = collectEndpoints(dir);
+    const names = endpoints.map((e) => e.endpoint);
+    assert.ok(names.includes('/api/src-media'));
+    assert.ok(names.includes('/api/src-output'));
+    assert.equal(names.includes('/api/root-media'), false);
+    assert.equal(names.includes('/api/root-output'), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('probeEndpoints runs OPTIONS probes concurrently instead of sequentially', async () => {
+  const osServer = await listen((req, res) => {
+    if (req.url === '/api/os/health') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    setTimeout(() => {
+      res.writeHead(204);
+      res.end();
+    }, 150);
+  });
+  try {
+    const osOrigin = `http://127.0.0.1:${osServer.address().port}`;
+    const endpoints = Array.from({ length: 6 }, (_, i) => ({
+      endpoint: `/api/item-${i}`,
+      kind: 'studio-proxy',
+    }));
+    const started = Date.now();
+    const live = await probeEndpoints(endpoints, osOrigin, 'http://127.0.0.1:9', { concurrency: 6 });
+    const elapsed = Date.now() - started;
+    assert.equal(live.probes.length, 6);
+    assert.ok(live.probes.every((p) => p.options.ok === true));
+    assert.ok(elapsed < 600, `expected concurrent probing (<600ms), got ${elapsed}ms`);
+  } finally {
+    await new Promise((resolve) => osServer.close(resolve));
+  }
+});
+
+test('requestOnce only treats 204 or 200+Allow OPTIONS responses as present', async () => {
+  const srv = await listen((req, res) => {
+    if (req.url === '/api/ok-204') {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+    if (req.url === '/api/ok-200-allow') {
+      res.writeHead(200, { Allow: 'GET, OPTIONS' });
+      res.end();
+      return;
+    }
+    if (req.url === '/api/catchall-200') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<html>fallback</html>');
+      return;
+    }
+    res.writeHead(500);
+    res.end('err');
+  });
+  try {
+    const origin = `http://127.0.0.1:${srv.address().port}`;
+    assert.equal((await requestOnce(origin, '/api/ok-204', 'OPTIONS')).ok, true);
+    assert.equal((await requestOnce(origin, '/api/ok-200-allow', 'OPTIONS')).ok, true);
+    assert.equal((await requestOnce(origin, '/api/catchall-200', 'OPTIONS')).ok, false);
+    assert.equal((await requestOnce(origin, '/api/error-500', 'OPTIONS')).ok, false);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+});
+
+test('bridge enforces loopback CORS origins and authorization on write methods', async () => {
+  let studioWrites = 0;
+  const studio = await listen((req, res) => {
+    if (req.method === 'POST') studioWrites += 1;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  const prev = process.env.STUDIO_API_ORIGIN;
+  process.env.STUDIO_API_ORIGIN = `http://127.0.0.1:${studio.address().port}`;
+  const osServer = await listen((req, res) => {
+    if (!tryHandleOsBridge(req, res)) {
+      res.writeHead(404);
+      res.end('nope');
+    }
+  });
+  try {
+    const evilGet = await request(osServer, 'GET', '/api/os/health', null, {
+      Origin: 'https://evil.example',
+    });
+    assert.equal(evilGet.status, 403);
+    assert.equal(evilGet.headers['access-control-allow-origin'], undefined);
+
+    const evilPost = await request(osServer, 'POST', '/api/hooks', { x: 1 }, {
+      Origin: 'https://evil.example',
+      Authorization: `Bearer ${getBridgeToken()}`,
+    });
+    assert.equal(evilPost.status, 403);
+    assert.equal(evilPost.headers['access-control-allow-origin'], undefined);
+
+    const localGet = await request(osServer, 'GET', '/api/engines', null, {
+      Origin: 'http://127.0.0.1:4000',
+    });
+    assert.equal(localGet.status, 200);
+    assert.equal(localGet.headers['access-control-allow-origin'], 'http://127.0.0.1:4000');
+
+    const unauthWrite = await request(osServer, 'POST', '/api/hooks', { topic: 'nope' });
+    assert.equal(unauthWrite.status, 401);
+    assert.equal(studioWrites, 0);
+
+    const sanitized = sanitizeProxyHeaders({ 'access-control-allow-origin': '*' });
+    assert.equal(sanitized['access-control-allow-origin'], undefined);
+  } finally {
+    await new Promise((resolve) => osServer.close(resolve));
+    await new Promise((resolve) => studio.close(resolve));
+    if (prev === undefined) {
+      delete process.env.STUDIO_API_ORIGIN;
+    } else {
+      process.env.STUDIO_API_ORIGIN = prev;
+    }
+  }
+});
+
+test('probeStudio and localHealth handle https Studio origins without throwing', async () => {
+  const probe = await probeStudio('https://127.0.0.1:4052');
+  assert.equal(probe.up, false);
+  assert.equal(probe.status, 0);
+  assert.match(probe.error, /unsupported protocol/);
+
+  const prev = process.env.STUDIO_API_ORIGIN;
+  process.env.STUDIO_API_ORIGIN = 'https://127.0.0.1:4052';
+  const osServer = await listen((req, res) => {
+    if (!tryHandleOsBridge(req, res)) {
+      res.writeHead(404);
+      res.end('nope');
+    }
+  });
+  try {
+    const health = await request(osServer, 'GET', '/api/os/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.json.studio.up, false);
+    assert.match(health.json.studio.error, /unsupported protocol/);
+  } finally {
+    await new Promise((resolve) => osServer.close(resolve));
+    if (prev === undefined) {
+      delete process.env.STUDIO_API_ORIGIN;
+    } else {
+      process.env.STUDIO_API_ORIGIN = prev;
+    }
+  }
+});
+
+test('patchServerSource escapes require paths containing apostrophes as valid JS', () => {
+  const serverPath = path.join(os.tmpdir(), "Shibass's Studio", 'server.js');
+  const expressSrc = [
+    "const express = require('express');",
+    'const app = express();',
+    'app.listen(4000);',
+    '',
+  ].join('\n');
+  const patchedExpress = patchServerSource(expressSrc, serverPath);
+  assert.equal(patchedExpress.changed, true);
+  assert.doesNotThrow(() => new vm.Script(patchedExpress.source));
+
+  const rawSrc = [
+    "const http = require('http');",
+    'function onRequest(req, res) {',
+    "  res.end('ok');",
+    '}',
+    'http.createServer(onRequest).listen(4000);',
+    '',
+  ].join('\n');
+  const patchedRaw = patchServerSource(rawSrc, serverPath);
+  assert.equal(patchedRaw.changed, true);
+  assert.doesNotThrow(() => new vm.Script(patchedRaw.source));
 });

@@ -9,8 +9,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
-const { createStudioApiServer, listenStudioApi, BIND_HOST } = require('../studio-api');
+const { createStudioApiServer, listenStudioApi, BIND_HOST, getOperatorToken } = require('../studio-api');
 const library = require('../modules/library');
+const radar = require('../modules/radar');
 const { PENDING_DB, writeJson } = require('../modules/store');
 
 function listen() {
@@ -20,7 +21,7 @@ function listen() {
   });
 }
 
-function request(server, method, urlPath, body) {
+function request(server, method, urlPath, body, extraHeaders = {}) {
   return new Promise((resolve, reject) => {
     const address = server.address();
     const req = http.request({
@@ -28,7 +29,7 @@ function request(server, method, urlPath, body) {
       port: address.port,
       path: urlPath,
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...extraHeaders },
     }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
@@ -40,7 +41,7 @@ function request(server, method, urlPath, body) {
         } catch {
           json = null;
         }
-        resolve({ status: res.statusCode, json, raw });
+        resolve({ status: res.statusCode, json, raw, headers: res.headers });
       });
     });
     req.on('error', reject);
@@ -186,13 +187,14 @@ test('publish rejects a caller-supplied watched flag unless the queue agrees', a
     watched: false,
     platforms: ['instagram'],
   }]);
+  const auth = { Authorization: `Bearer ${getOperatorToken()}` };
   const server = await listen();
   try {
     const forged = await request(server, 'POST', '/api/approval/publish', {
       id: 'http_unwatched',
       watched: true,
       platforms: ['instagram'],
-    });
+    }, auth);
     assert.equal(forged.status, 400);
     assert.equal(forged.json.ok, false);
     assert.match(forged.json.error, /צפות|pending queue/);
@@ -201,10 +203,121 @@ test('publish rejects a caller-supplied watched flag unless the queue agrees', a
       id: 'does-not-exist',
       watched: true,
       platforms: ['instagram'],
-    });
+    }, auth);
     assert.equal(missing.status, 400);
     assert.match(missing.json.error, /pending queue/);
   } finally {
+    server.close();
+  }
+});
+
+test('mark-watched, reject, and publish require operator auth and reject cross-site origins', async () => {
+  writeJson(PENDING_DB, [{
+    id: 'auth_gate_1',
+    title: 'Auth Gate',
+    watched: false,
+    platforms: ['instagram'],
+  }]);
+  const auth = { Authorization: `Bearer ${getOperatorToken()}` };
+  const server = await listen();
+  try {
+    const unauthWatch = await request(server, 'POST', '/api/approval/mark-watched', {
+      campaignId: 'auth_gate_1',
+    });
+    assert.equal(unauthWatch.status, 401);
+    assert.equal(unauthWatch.json.ok, false);
+
+    const unauthPublish = await request(server, 'POST', '/api/approval/publish', {
+      campaignId: 'auth_gate_1',
+      platforms: ['instagram'],
+    });
+    assert.equal(unauthPublish.status, 401);
+    assert.equal(unauthPublish.json.ok, false);
+
+    const evilWatch = await request(server, 'POST', '/api/approval/mark-watched', {
+      campaignId: 'auth_gate_1',
+    }, { ...auth, Origin: 'https://evil.example' });
+    assert.equal(evilWatch.status, 403);
+    assert.equal(evilWatch.headers['access-control-allow-origin'], undefined);
+
+    const evilPublish = await request(server, 'POST', '/api/approval/publish', {
+      campaignId: 'auth_gate_1',
+      platforms: ['instagram'],
+    }, { ...auth, Origin: 'https://evil.example' });
+    assert.equal(evilPublish.status, 403);
+    assert.equal(evilPublish.headers['access-control-allow-origin'], undefined);
+
+    const evilPreflight = await request(server, 'OPTIONS', '/api/approval/publish', null, {
+      Origin: 'https://evil.example',
+    });
+    assert.equal(evilPreflight.status, 403);
+    assert.equal(evilPreflight.headers['access-control-allow-origin'], undefined);
+
+    const pendingBefore = await request(server, 'GET', '/api/approval/pending');
+    assert.equal(pendingBefore.json.pending.find((c) => c.id === 'auth_gate_1').watched, false);
+
+    const okWatch = await request(server, 'POST', '/api/approval/mark-watched', {
+      campaignId: 'auth_gate_1',
+    }, { ...auth, Origin: 'http://127.0.0.1:4000' });
+    assert.equal(okWatch.status, 200);
+    assert.equal(okWatch.headers['access-control-allow-origin'], 'http://127.0.0.1:4000');
+    assert.equal(okWatch.json.watched, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('music stream decodes URL-encoded track paths with spaces and non-ASCII names', async () => {
+  const fileName = 'My Track שלום.wav';
+  const audioPath = path.join(process.env.SHIBASS_OUTPUT_DIR, fileName);
+  fs.writeFileSync(audioPath, Buffer.from('RIFF'));
+  fs.writeFileSync(library.MUSIC_INDEX, JSON.stringify({
+    scannedAt: new Date().toISOString(),
+    roots: [process.env.SHIBASS_OUTPUT_DIR],
+    totals: { all: 1, audio: 1, midi: 0, project: 0 },
+    tracks: [{
+      path: audioPath,
+      name: 'My Track שלום',
+      fileName,
+      displayName: 'My Track שלום',
+      category: 'audio',
+    }],
+  }));
+
+  const server = await listen();
+  try {
+    const res = await request(server, 'GET', `/api/music/stream/${encodeURIComponent(fileName)}`);
+    assert.equal(res.status, 200);
+    assert.equal(res.raw, 'RIFF');
+
+    const badEncoding = await request(server, 'GET', '/api/music/stream/%E0%A4%A');
+    assert.equal(badEncoding.status, 400);
+    assert.equal(badEncoding.json.ok, false);
+  } finally {
+    server.close();
+  }
+});
+
+test('routes preserve result.ok:false with non-200 status and return 404 on missing mark-watched target', async (t) => {
+  const scanMock = t.mock.method(radar, 'scanWatchlist', async () => ({
+    ok: false,
+    error: 'yt-dlp failed',
+  }));
+  const auth = { Authorization: `Bearer ${getOperatorToken()}` };
+  const server = await listen();
+  try {
+    const scanRes = await request(server, 'POST', '/api/radar/scan');
+    assert.equal(scanRes.status, 502);
+    assert.equal(scanRes.json.ok, false);
+    assert.equal(scanRes.json.error, 'yt-dlp failed');
+
+    const missingWatch = await request(server, 'POST', '/api/approval/mark-watched', {
+      campaignId: 'nonexistent_campaign_id',
+    }, auth);
+    assert.equal(missingWatch.status, 404);
+    assert.equal(missingWatch.json.ok, false);
+  } finally {
+    scanMock.mock.restore();
     server.close();
   }
 });

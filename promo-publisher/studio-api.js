@@ -6,6 +6,7 @@ require('dotenv').config({ path: require('path').join(__dirname, 'config/.env') 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { URL } = require('url');
 
 const radar = require('./modules/radar');
@@ -74,29 +75,29 @@ function resolveStreamPath(idOrPath) {
   return null;
 }
 
-function sendFile(res, filePath) {
+function sendFile(res, filePath, req) {
   let stat;
   try {
     stat = fs.statSync(filePath);
   } catch {
-    sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' });
+    sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' }, req);
     return;
   }
   if (!stat.isFile()) {
-    sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' });
+    sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' }, req);
     return;
   }
   const ext = path.extname(filePath).toLowerCase();
   res.writeHead(200, {
     'Content-Type': AUDIO_TYPES[ext] || 'application/octet-stream',
     'Content-Length': stat.size,
-    'Access-Control-Allow-Origin': '*',
+    ...corsHeadersFor(req),
     'Cache-Control': 'no-store',
   });
   const stream = fs.createReadStream(filePath);
   stream.on('error', (error) => {
     if (!res.headersSent) {
-      sendJson(res, 500, { ok: false, mock: false, error: error.message });
+      sendJson(res, 500, { ok: false, mock: false, error: error.message }, req);
       return;
     }
     res.destroy(error);
@@ -106,25 +107,83 @@ function sendFile(res, filePath) {
 
 const DEFAULT_PORT = Number(process.env.STUDIO_API_PORT || 4052);
 const BIND_HOST = process.env.STUDIO_API_HOST || '127.0.0.1';
+const EPHEMERAL_OPERATOR_TOKEN = crypto.randomBytes(24).toString('hex');
 
-function sendJson(res, status, payload) {
+function getOperatorToken() {
+  return process.env.STUDIO_API_TOKEN || EPHEMERAL_OPERATOR_TOKEN;
+}
+
+function isAllowedOrigin(origin) {
+  if (!origin) {
+    return false;
+  }
+  let parsed;
+  try {
+    parsed = new URL(String(origin));
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return false;
+  }
+  if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]') {
+    return true;
+  }
+  const extra = String(process.env.STUDIO_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return extra.includes(parsed.origin);
+}
+
+function corsHeadersFor(req) {
+  const headers = {
+    'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Studio-Token,X-Filename',
+    Allow: 'GET,POST,PUT,DELETE,OPTIONS',
+  };
+  const origin = req?.headers?.origin;
+  if (origin && isAllowedOrigin(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers.Vary = 'Origin';
+  }
+  return headers;
+}
+
+function isAuthorizedOperator(req) {
+  const authHeader = String(req?.headers?.authorization || '');
+  const match = authHeader.match(/^\s*Bearer\s+(.+)\s*$/i);
+  const supplied = match ? match[1].trim() : String(req?.headers?.['x-studio-token'] || '').trim();
+  const expected = getOperatorToken();
+  if (!supplied || !expected) {
+    return false;
+  }
+  const a = Buffer.from(supplied, 'utf8');
+  const b = Buffer.from(expected, 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function sendJson(res, status, payload, req) {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,X-Filename',
+    ...corsHeadersFor(req),
     'Cache-Control': 'no-store',
   });
   res.end(body);
 }
 
-function sendCors204(res) {
-  res.writeHead(204, {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type,X-Filename',
-  });
+function sendResult(res, result, req, failureStatus = 400) {
+  const obj = result && typeof result === 'object' ? result : {};
+  const ok = obj.ok !== undefined
+    ? Boolean(obj.ok)
+    : (obj.success !== undefined ? Boolean(obj.success) : true);
+  const status = ok ? 200 : (Number.isInteger(obj.status) && obj.status >= 400 ? obj.status : failureStatus);
+  sendJson(res, status, { ...obj, ok }, req);
+}
+
+function sendCors204(res, req) {
+  res.writeHead(204, corsHeadersFor(req));
   res.end();
 }
 
@@ -175,12 +234,18 @@ async function engineStatus() {
 }
 
 async function handle(req, res) {
+  const origin = req.headers?.origin;
+  if (origin && !isAllowedOrigin(origin)) {
+    sendJson(res, 403, { ok: false, mock: false, error: 'Forbidden origin' }, req);
+    return;
+  }
+
   const url = new URL(req.url, 'http://127.0.0.1');
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
   const method = String(req.method || 'GET').toUpperCase();
 
   if (method === 'OPTIONS') {
-    sendCors204(res);
+    sendCors204(res, req);
     return;
   }
 
@@ -191,63 +256,81 @@ async function handle(req, res) {
         mock: false,
         service: 'shibass-studio-api',
         port: DEFAULT_PORT,
-      });
+      }, req);
       return;
     }
 
     if (pathname === '/api/engines' && method === 'GET') {
-      sendJson(res, 200, await engineStatus());
+      sendJson(res, 200, await engineStatus(), req);
       return;
     }
 
     if (pathname === '/api/radar' && method === 'GET') {
-      sendJson(res, 200, { ok: true, feed: radar.getRadarFeed() });
+      sendJson(res, 200, { ok: true, feed: radar.getRadarFeed() }, req);
       return;
     }
 
     if (pathname === '/api/radar/scan' && method === 'POST') {
       const result = await radar.scanWatchlist();
-      sendJson(res, 200, { ok: true, ...result });
+      sendResult(res, result, req, 502);
       return;
     }
 
     if (pathname === '/api/hooks' && method === 'POST') {
       const body = await readBody(req);
       const result = await hooks.generateHooks(body);
-      sendJson(res, 200, { ok: true, ...result });
+      sendResult(res, result, req, 502);
       return;
     }
 
     if (pathname === '/api/render' && method === 'POST') {
       const body = await readBody(req);
       const result = await approval.createCampaignFromAudio(body);
-      sendJson(res, 200, { ok: true, ...result });
+      sendResult(res, result, req, 502);
       return;
     }
 
     if (pathname === '/api/approval/pending' && method === 'GET') {
-      sendJson(res, 200, { ok: true, pending: approval.getPendingQueue() });
+      sendJson(res, 200, { ok: true, pending: approval.getPendingQueue() }, req);
       return;
     }
 
     if (pathname === '/api/approval/history' && method === 'GET') {
-      sendJson(res, 200, { ok: true, history: approval.getPublishHistory() });
+      sendJson(res, 200, { ok: true, history: approval.getPublishHistory() }, req);
       return;
     }
 
     if (pathname === '/api/approval/mark-watched' && method === 'POST') {
+      if (!isAuthorizedOperator(req)) {
+        sendJson(res, 401, { ok: false, mock: false, error: 'Unauthorized: operator token required' }, req);
+        return;
+      }
       const body = await readBody(req);
-      sendJson(res, 200, { ok: true, ...(approval.markWatched(body.campaignId) || {}) });
+      const updated = approval.markWatched(body.campaignId);
+      if (!updated) {
+        sendJson(res, 404, { ok: false, mock: false, error: 'Campaign not found' }, req);
+        return;
+      }
+      sendResult(res, updated, req, 400);
       return;
     }
 
     if (pathname === '/api/approval/reject' && method === 'POST') {
+      if (!isAuthorizedOperator(req)) {
+        sendJson(res, 401, { ok: false, mock: false, error: 'Unauthorized: operator token required' }, req);
+        return;
+      }
       const body = await readBody(req);
-      sendJson(res, 200, { ok: true, ...(approval.rejectCampaign(body.campaignId) || {}) });
+      const result = approval.rejectCampaign(body.campaignId);
+      sendResult(res, result, req, 400);
       return;
     }
 
     if (pathname === '/api/approval/publish' && method === 'POST') {
+      if (!isAuthorizedOperator(req)) {
+        sendJson(res, 401, { ok: false, mock: false, error: 'Unauthorized: operator token required' }, req);
+        return;
+      }
       const body = await readBody(req);
       const result = await approval.publishApprovedCampaign(body.campaignId || body.id, {
         captionHe: body.captionHe,
@@ -255,23 +338,23 @@ async function handle(req, res) {
         hashtags: body.hashtags,
         platforms: body.platforms,
       });
-      sendJson(res, result.success ? 200 : 400, { ok: Boolean(result.success), ...result });
+      sendResult(res, result, req, 400);
       return;
     }
 
     if (pathname === '/api/connections' && method === 'GET') {
       const verify = url.searchParams.get('verify') === '1';
-      sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify })) });
+      sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify })) }, req);
       return;
     }
 
     if (pathname === '/api/connections/verify' && method === 'POST') {
-      sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify: true })) });
+      sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify: true })) }, req);
       return;
     }
 
     if ((pathname === '/api/music' || pathname === '/api/music/index' || pathname === '/api/media') && method === 'GET') {
-      sendJson(res, 200, { ok: true, ...library.getIndexStatus() });
+      sendJson(res, 200, { ok: true, ...library.getIndexStatus() }, req);
       return;
     }
 
@@ -280,30 +363,38 @@ async function handle(req, res) {
         limit: Number(url.searchParams.get('limit') || 50),
         category: url.searchParams.get('category') || undefined,
       });
-      sendJson(res, 200, { ok: true, tracks });
+      sendJson(res, 200, { ok: true, tracks }, req);
       return;
     }
 
     if (pathname === '/api/music/scan' && method === 'POST') {
       const result = await library.scanLibrary();
-      sendJson(res, 200, { ok: true, ...result });
+      sendResult(res, result, req, 502);
       return;
     }
 
     if (pathname === '/api/music/stream' || pathname.startsWith('/api/music/stream/')) {
       if (method !== 'GET') {
-        sendJson(res, 405, { ok: false, mock: false, error: 'Use GET' });
+        sendJson(res, 405, { ok: false, mock: false, error: 'Use GET' }, req);
         return;
       }
-      const id = pathname === '/api/music/stream'
-        ? (url.searchParams.get('id') || url.searchParams.get('path') || '')
-        : pathname.slice('/api/music/stream/'.length);
+      let id;
+      if (pathname === '/api/music/stream') {
+        id = url.searchParams.get('id') || url.searchParams.get('path') || '';
+      } else {
+        try {
+          id = decodeURIComponent(pathname.slice('/api/music/stream/'.length));
+        } catch {
+          sendJson(res, 400, { ok: false, mock: false, error: 'Invalid track path encoding' }, req);
+          return;
+        }
+      }
       const filePath = resolveStreamPath(id);
       if (!filePath) {
-        sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' });
+        sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' }, req);
         return;
       }
-      sendFile(res, filePath);
+      sendFile(res, filePath, req);
       return;
     }
 
@@ -315,7 +406,7 @@ async function handle(req, res) {
         ok: exists,
         exists,
         requested: relative || '',
-      });
+      }, req);
       return;
     }
 
@@ -350,12 +441,12 @@ async function handle(req, res) {
         ],
         unavailable: Object.keys(UNAVAILABLE_PREFIXES),
         outputDir: OUTPUT_DIR,
-      });
+      }, req);
       return;
     }
 
     if (pathname === '/api/mcp/status' && method === 'GET') {
-      sendJson(res, 200, { ok: true, available: false, reason: 'MCP is not mounted on Studio API' });
+      sendJson(res, 200, { ok: true, available: false, reason: 'MCP is not mounted on Studio API' }, req);
       return;
     }
 
@@ -369,13 +460,13 @@ async function handle(req, res) {
         mock: false,
         error: UNAVAILABLE_PREFIXES[unavailableKey],
         prefix: unavailableKey,
-      });
+      }, req);
       return;
     }
 
-    sendJson(res, 404, { ok: false, mock: false, error: `Unknown route ${method} ${pathname}` });
+    sendJson(res, 404, { ok: false, mock: false, error: `Unknown route ${method} ${pathname}` }, req);
   } catch (error) {
-    sendJson(res, 500, { ok: false, mock: false, error: error.message });
+    sendJson(res, 500, { ok: false, mock: false, error: error.message }, req);
   }
 }
 
@@ -383,7 +474,7 @@ function createStudioApiServer() {
   return http.createServer((req, res) => {
     Promise.resolve(handle(req, res)).catch((error) => {
       if (!res.headersSent) {
-        sendJson(res, 500, { ok: false, mock: false, error: error.message });
+        sendJson(res, 500, { ok: false, mock: false, error: error.message }, req);
       }
     });
   });
@@ -409,6 +500,9 @@ module.exports = {
   handle,
   isReadableFile,
   resolveStreamPath,
+  getOperatorToken,
+  isAllowedOrigin,
+  isAuthorizedOperator,
 };
 
 if (require.main === module) {
