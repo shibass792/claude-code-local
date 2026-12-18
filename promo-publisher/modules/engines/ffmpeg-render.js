@@ -32,9 +32,9 @@ async function probeFfmpeg() {
   }
 }
 
-function runFfmpeg(args) {
+function runFfmpeg(args, cwd) {
   return new Promise((resolve, reject) => {
-    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'], cwd });
     let stderr = '';
     child.stderr.on('data', (chunk) => {
       stderr += chunk.toString();
@@ -77,8 +77,14 @@ async function renderVerticalReel({ audioPath, hook, title }) {
   const stamp = Date.now();
   const outDir = path.join(OUTPUT_DIR, 'renders');
   ensureDir(outDir);
-  const outputPath = path.join(outDir, `reels_render_${stamp}.mp4`);
-  const hookText = quoteDrawtext(hook || title || 'ShiBass');
+  const ext = path.extname(mediaPath).toLowerCase();
+  const safeExt = ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aiff', '.aif'].includes(ext) ? ext : '.wav';
+  const inputName = `input_${stamp}${safeExt}`;
+  const outputName = `reels_render_${stamp}.mp4`;
+  const hookFileName = `hook_${stamp}.txt`;
+  const outputPath = path.join(outDir, outputName);
+  fs.copyFileSync(mediaPath, path.join(outDir, inputName));
+  fs.writeFileSync(path.join(outDir, hookFileName), String(hook || title || 'ShiBass').slice(0, 80), 'utf-8');
 
   appendLog('info', 'render', `Rendering 9:16 from ${mediaPath}`);
 
@@ -86,58 +92,64 @@ async function renderVerticalReel({ audioPath, hook, title }) {
     '[0:a]showwaves=s=1080x720:mode=cline:rate=30:colors=0xC084FC[wf]',
     'color=c=0x0c0e14:s=1080x1920:r=30[bg]',
     '[bg][wf]overlay=0:600[base]',
-    `[base]drawtext=text='${hookText}':fontcolor=white:fontsize=42:x=(w-text_w)/2:y=220:box=1:boxcolor=0x00000099[v]`,
+    `[base]drawtext=textfile=${hookFileName}:fontcolor=white:fontsize=42:x=(w-text_w)/2:y=220:box=1:boxcolor=0x00000099[v]`,
   ].join(';');
 
   try {
-    await runFfmpeg([
-      '-y',
-      '-i',
-      mediaPath,
-      '-filter_complex',
-      filter,
-      '-map',
-      '[v]',
-      '-map',
-      '0:a',
-      '-shortest',
-      '-c:v',
-      'libx264',
-      '-pix_fmt',
-      'yuv420p',
-      '-r',
-      '30',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '192k',
-      '-movflags',
-      '+faststart',
-      outputPath,
-    ]);
+    await runFfmpeg(
+      [
+        '-y',
+        '-i',
+        inputName,
+        '-filter_complex',
+        filter,
+        '-map',
+        '[v]',
+        '-map',
+        '0:a',
+        '-shortest',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-r',
+        '30',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-movflags',
+        '+faststart',
+        outputName,
+      ],
+      outDir,
+    );
   } catch (waveError) {
     appendLog('warn', 'render', `Waveform/drawtext failed, falling back to color bed: ${waveError.message}`);
-    await runFfmpeg([
-      '-y',
-      '-f',
-      'lavfi',
-      '-i',
-      'color=c=0x12081f:s=1080x1920:r=30',
-      '-i',
-      mediaPath,
-      '-shortest',
-      '-c:v',
-      'libx264',
-      '-pix_fmt',
-      'yuv420p',
-      '-c:a',
-      'aac',
-      '-b:a',
-      '192k',
-      '-movflags',
-      '+faststart',
-      outputPath,
-    ]);
+    await runFfmpeg(
+      [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0x12081f:s=1080x1920:r=30',
+        '-i',
+        inputName,
+        '-shortest',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-movflags',
+        '+faststart',
+        outputName,
+      ],
+      outDir,
+    );
   }
 
   if (!fs.existsSync(outputPath) || fs.statSync(outputPath).size < 1024) {

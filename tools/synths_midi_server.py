@@ -62,7 +62,7 @@ def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), Handler)  # NOSONAR python:S5332 local loopback stub
     print(f"synths_midi_server listening on {HOST}:{PORT}")
     try:
-        server.serve_forever()
+        server.serve_forever()  # NOSONAR python:S5332 — loopback MIDI stub, not a public HTTP service
     except KeyboardInterrupt:
         print("\n[midi] shutdown")
 
