@@ -60,6 +60,10 @@ const httpApi = {
   playerScan: (roots) =>
     httpJson('/api/player/scan', { method: 'POST', body: JSON.stringify({ roots }) }),
   playerStreamUrl: async (id) => `${apiBase()}/api/player/stream/${encodeURIComponent(id)}`,
+  getDesktop: (probe = true) => httpJson(`/api/desktop?probe=${probe ? '1' : '0'}`),
+  getGallery: () => httpJson('/api/gallery'),
+  scanGallery: (roots) =>
+    httpJson('/api/gallery/scan', { method: 'POST', body: JSON.stringify({ roots }) }),
 };
 
 function client() {
@@ -113,6 +117,186 @@ function switchTab(tabId) {
   if (tabId === 'engines-tab') {
     refreshCreationLog();
     loadPlayerIndex();
+  }
+  if (tabId === 'desktop-tab') {
+    loadDesktopHub();
+  }
+}
+
+function mediaUrl(pathOrUrl) {
+  if (!pathOrUrl) {
+    return '';
+  }
+  if (pathOrUrl.startsWith('http') || pathOrUrl.startsWith('file:')) {
+    return pathOrUrl;
+  }
+  return `${apiBase()}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`;
+}
+
+function closeLightbox() {
+  const box = document.getElementById('lightbox');
+  const video = document.getElementById('lightbox-video');
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  document.getElementById('lightbox-image').removeAttribute('src');
+  box.classList.add('hidden');
+}
+
+function openLightbox(item) {
+  const box = document.getElementById('lightbox');
+  const image = document.getElementById('lightbox-image');
+  const video = document.getElementById('lightbox-video');
+  document.getElementById('lightbox-caption').textContent = item.name ?? '';
+  if (item.kind === 'video') {
+    image.classList.add('hidden');
+    video.classList.remove('hidden');
+    video.src = mediaUrl(item.src);
+  } else {
+    video.classList.add('hidden');
+    video.pause();
+    image.classList.remove('hidden');
+    image.src = mediaUrl(item.src);
+  }
+  box.classList.remove('hidden');
+}
+
+function renderKpis(summary) {
+  const entries = [
+    ['ממתינים', summary.pending],
+    ['תמונות', summary.images],
+    ['סרטונים', summary.videos],
+    ['טראקים', summary.tracks],
+    ['שירותים חיים', `${summary.servicesOnline}/${summary.servicesTotal}`],
+  ];
+  document.getElementById('kpi-grid').innerHTML = entries
+    .map(
+      ([label, value]) =>
+        `<article class="kpi-card"><span>${label}</span><strong>${value}</strong></article>`,
+    )
+    .join('');
+}
+
+function renderEnginePills(snapshot) {
+  const engines = snapshot.engines ?? {};
+  const pills = [
+    { label: 'FFmpeg', ok: engines.ffmpeg?.ok },
+    { label: 'Instagram Graph', ok: engines.instagram?.ok },
+    { label: 'Ollama', ok: engines.ollama?.ok },
+    { label: 'נגן', ok: Boolean(engines.player?.indexed) },
+  ];
+  document.getElementById('engine-pills').innerHTML = pills
+    .map(
+      (pill) =>
+        `<span class="pill ${pill.ok ? 'ok' : 'bad'}">${pill.label}: ${pill.ok ? 'חי' : 'כבוי'}</span>`,
+    )
+    .join('');
+}
+
+function renderPendingStrip(pending) {
+  const strip = document.getElementById('pending-strip');
+  if (!pending?.length) {
+    strip.innerHTML = '<p class="muted">אין סרטונים בתור</p>';
+    return;
+  }
+  strip.innerHTML = pending
+    .map((item) => {
+      const poster = item.posterUrl ? mediaUrl(item.posterUrl) : '';
+      const outputUrl = item.videoPath ? mediaUrl(`/${item.videoPath}`) : '';
+      return `<figure class="pending-item" data-campaign="${item.id}">
+        <img class="pending-thumb" src="${poster}" data-fallback="${outputUrl}" alt="${item.title}">
+        <span>${item.title}</span>
+      </figure>`;
+    })
+    .join('');
+  strip.querySelectorAll('.pending-item').forEach((node) => {
+    node.addEventListener('click', () => switchTab('approval-tab'));
+  });
+  strip.querySelectorAll('img').forEach((img) => {
+    img.addEventListener('error', () => {
+      if (img.dataset.fallback && img.src !== img.dataset.fallback) {
+        img.src = img.dataset.fallback;
+        return;
+      }
+      img.style.display = 'none';
+    });
+  });
+}
+
+function renderGallery(gallery) {
+  const grid = document.getElementById('gallery-grid');
+  const status = document.getElementById('gallery-status');
+  const items = gallery?.items ?? [];
+  status.textContent = gallery?.scannedAt
+    ? `${items.length} קבצים · ${gallery.imageCount} תמונות · ${gallery.videoCount} סרטונים`
+    : 'אין אינדקס — לחץ סרוק תמונות';
+  if (!items.length) {
+    grid.innerHTML = '<p class="gallery-empty">אין תמונות עדיין. רנדר סרטון או שים JPG/PNG בתיקיית media.</p>';
+    return;
+  }
+  grid.innerHTML = items
+    .map(
+      (item) => `<figure class="gallery-tile" data-id="${item.id}">
+        <img src="${mediaUrl(item.thumb)}" alt="${item.name}">
+        <figcaption>${item.kind === 'video' ? '🎬 ' : '🖼️ '}${item.name}</figcaption>
+      </figure>`,
+    )
+    .join('');
+  grid.querySelectorAll('.gallery-tile').forEach((tile) => {
+    tile.addEventListener('click', () => {
+      const item = items.find((entry) => entry.id === tile.dataset.id);
+      if (item) {
+        openLightbox(item);
+      }
+    });
+  });
+}
+
+function renderServices(services) {
+  const grid = document.getElementById('service-grid');
+  grid.innerHTML = (services ?? [])
+    .map((service) => {
+      const state =
+        service.online === true ? 'online' : service.online === false ? 'offline' : '';
+      const badge =
+        service.online === true ? 'חי' : service.online === false ? 'כבוי' : 'לא נבדק';
+      return `<article class="service-card ${state}">
+        <h3>${service.nameHe ?? service.name}</h3>
+        <p>${badge} · פורט ${service.port} · HTTP ${service.httpStatus ?? '—'}</p>
+        <p>${service.group ?? ''} ${service.note ? `· ${service.note}` : ''}</p>
+      </article>`;
+    })
+    .join('');
+}
+
+function renderDesktopTracks(player) {
+  const list = document.getElementById('desktop-tracks');
+  const tracks = player?.tracks ?? [];
+  if (!tracks.length) {
+    list.innerHTML = '<li>אין אינדקס מוזיקה — לחץ סרוק מוזיקה</li>';
+    return;
+  }
+  list.innerHTML = tracks.map((track) => `<li>${track.name}</li>`).join('');
+}
+
+async function loadDesktopHub() {
+  const stamp = document.getElementById('desktop-stamp');
+  stamp.textContent = 'טוען מידע ותמונות...';
+  try {
+    await client().scanGallery().catch(() => null);
+    const snapshot = await client().getDesktop(true);
+    renderKpis(snapshot.summary);
+    renderEnginePills(snapshot);
+    renderPendingStrip(snapshot.pending);
+    renderGallery(snapshot.gallery);
+    renderServices(snapshot.services);
+    renderDesktopTracks(snapshot.player);
+    document.getElementById('desktop-log').textContent = formatLogEntries(snapshot.log);
+    const generated = new Date(snapshot.generatedAt);
+    stamp.textContent = `עודכן ${generated.toLocaleString('he-IL')} · ${snapshot.summary.images} תמונות · ${snapshot.summary.videos} סרטונים`;
+  } catch (error) {
+    stamp.textContent = error.message;
+    showToast(error.message);
   }
 }
 
@@ -541,6 +725,28 @@ function setupActions() {
     await importAndRender(file);
   });
 
+  document.getElementById('btn-refresh-desktop').addEventListener('click', loadDesktopHub);
+  document.getElementById('btn-scan-gallery').addEventListener('click', async () => {
+    const index = await client().scanGallery();
+    await loadDesktopHub();
+    showToast(`גלריה: ${index.count} קבצים`);
+  });
+  document.getElementById('btn-desktop-music').addEventListener('click', async () => {
+    await scanMusicLibrary();
+    await loadDesktopHub();
+  });
+  document.getElementById('lightbox-close').addEventListener('click', closeLightbox);
+  document.getElementById('lightbox').addEventListener('click', (event) => {
+    if (event.target.id === 'lightbox') {
+      closeLightbox();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      closeLightbox();
+    }
+  });
+
   document.getElementById('btn-scan-music').addEventListener('click', scanMusicLibrary);
   document.getElementById('btn-play-track').addEventListener('click', () => selectTrack(playerIndex < 0 ? 0 : playerIndex, true));
   document.getElementById('btn-stop-track').addEventListener('click', () => {
@@ -610,6 +816,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   setupActions();
   setupPlayerWatchGate();
   setupDropZone();
+  await loadDesktopHub();
   await loadApprovalQueue();
   await refreshCreationLog();
   await loadPlayerIndex();

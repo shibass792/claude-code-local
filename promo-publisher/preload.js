@@ -22,6 +22,9 @@ contextBridge.exposeInMainWorld('api', {
   playerIndex: () => ipcRenderer.invoke('engines:player-index'),
   playerScan: (roots) => ipcRenderer.invoke('engines:player-scan', roots),
   playerStreamUrl: (id) => ipcRenderer.invoke('engines:player-stream-url', id),
+  getDesktop: (probe) => ipcRenderer.invoke('engines:desktop', probe),
+  getGallery: () => ipcRenderer.invoke('engines:gallery'),
+  scanGallery: (roots) => ipcRenderer.invoke('engines:gallery-scan', roots),
   pathForDroppedFile: (file) => {
     const filePath = webUtils?.getPathForFile ? webUtils.getPathForFile(file) : file.path;
     return ipcRenderer.invoke('media:path-for-file', filePath);

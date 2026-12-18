@@ -3,6 +3,8 @@ const instagram = require('./instagram-engine');
 const reelhook = require('./reelhook');
 const renderer = require('./video-renderer');
 const player = require('./universal-player');
+const gallery = require('./gallery');
+const desktopHub = require('./desktop-hub');
 
 async function getEnginesStatus() {
   const [instagramStatus, ffmpeg, ollama, index] = await Promise.all([
@@ -29,6 +31,7 @@ async function getEnginesStatus() {
       path: creationLog.LOG_PATH,
       entries: creationLog.readLog(5).length,
     },
+    gallery: gallery.getIndexOrEmpty(),
   };
 }
 
@@ -38,5 +41,7 @@ module.exports = {
   reelhook,
   renderer,
   player,
+  gallery,
+  desktopHub,
   getEnginesStatus,
 };

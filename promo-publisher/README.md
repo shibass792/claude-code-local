@@ -10,6 +10,7 @@
 - **מנועי יצירה אמיתיים** — לוג JSONL, FFmpeg 9:16, ReelHook (Ollama), נגן עם סריקת קבצים
 - **Instagram Graph בלבד** — אין InstaPy/Selenium; סטטוס חי ל-graph.facebook.com
 - **מנהרת HTTPS זמנית** — Cloudflare Tunnel / שרת מקומי לסרטונים
+- **פאנל שולחן עבודה** — מסך ראשי עם KPIs, גלריית תמונות/פוסטרים מ-FFmpeg, מפת פורטים חיה, לוג וספרייה
 - **Dark UI** — ממשק RTL בעברית
 
 ## דרישות
@@ -44,7 +45,7 @@ promo-publisher/
 │   ├── radar.js
 │   ├── approval-publisher.js
 │   ├── api-router.js       # HTTP /api/* for every engine button
-│   ├── engines/            # log, Graph, FFmpeg, ReelHook, player
+│   ├── engines/            # log, Graph, FFmpeg, ReelHook, player, gallery, desktop hub
 │   ├── tunnel.js
 │   └── publishers/
 │       ├── meta.js

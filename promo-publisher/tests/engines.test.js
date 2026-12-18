@@ -138,6 +138,54 @@ test('HTTP engines API health, render, log, scan, and stream', async () => {
     assert.equal(streamRes.status, 200);
     const bytes = Buffer.from(await streamRes.arrayBuffer());
     assert.ok(bytes.length > 100);
+
+    const pngPath = path.join(MEDIA_DIR, 'desktop_cover.png');
+    const png = spawnSync(
+      'ffmpeg',
+      [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0x4f46e5:s=540x960:d=1',
+        '-frames:v',
+        '1',
+        pngPath,
+      ],
+      { encoding: 'utf-8' },
+    );
+    assert.equal(png.status, 0, png.stderr);
+
+    const galleryRes = await fetch(`${address}/api/gallery/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roots: [MEDIA_DIR, path.join(OUTPUT_DIR, 'renders')] }),
+    });
+    const gallery = await galleryRes.json();
+    assert.ok(gallery.count >= 2, JSON.stringify(gallery));
+    assert.ok(gallery.items.some((item) => item.kind === 'image' && item.name === 'desktop_cover.png'));
+    assert.ok(gallery.items.some((item) => item.kind === 'video'));
+
+    const imageItem = gallery.items.find((item) => item.name === 'desktop_cover.png');
+    const imageRes = await fetch(`${address}${imageItem.src}`);
+    assert.equal(imageRes.status, 200);
+    assert.match(imageRes.headers.get('content-type') ?? '', /image\//);
+    const imageBytes = Buffer.from(await imageRes.arrayBuffer());
+    assert.ok(imageBytes.length > 40);
+
+    const videoItem = gallery.items.find((item) => item.kind === 'video');
+    const thumbRes = await fetch(`${address}${videoItem.thumb}`);
+    assert.equal(thumbRes.status, 200);
+    const thumbBytes = Buffer.from(await thumbRes.arrayBuffer());
+    assert.ok(thumbBytes.length > 40);
+
+    const desktopRes = await fetch(`${address}/api/desktop?probe=0`);
+    const desktop = await desktopRes.json();
+    assert.equal(desktopRes.status, 200);
+    assert.ok(desktop.summary);
+    assert.ok(desktop.gallery.count >= 2);
+    assert.ok(desktop.services.some((service) => service.id === 'social-studio-api'));
+    assert.equal(desktop.titleHe, 'שולחן העבודה של שיבאס');
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }

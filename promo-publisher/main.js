@@ -48,8 +48,8 @@ let mainWindow;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1366,
-    height: 850,
+    width: 1500,
+    height: 960,
     minWidth: 1100,
     minHeight: 700,
     backgroundColor: '#0f1117',
@@ -167,6 +167,11 @@ ipcMain.handle('engines:player-stream-url', async (_event, id) => {
   const port = Number(process.env.ENGINES_API_PORT ?? 4051);
   return `http://127.0.0.1:${port}/api/player/stream/${encodeURIComponent(id)}`;
 });
+ipcMain.handle('engines:desktop', async (_event, probe) =>
+  engines.desktopHub.getDesktopSnapshot({ probe: probe !== false }),
+);
+ipcMain.handle('engines:gallery', async () => engines.gallery.getIndexOrEmpty());
+ipcMain.handle('engines:gallery-scan', async (_event, roots) => engines.gallery.scanGallery(roots));
 ipcMain.handle('media:path-for-file', async (_event, filePath) => {
   if (!filePath || !fs.existsSync(filePath)) {
     return { exists: false, path: null };

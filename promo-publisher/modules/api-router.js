@@ -17,6 +17,12 @@ const MIME = {
   '.ogg': 'audio/ogg',
   '.flac': 'audio/flac',
   '.m4a': 'audio/mp4',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.webm': 'video/webm',
 };
 
 function sendJson(res, status, payload) {
@@ -79,6 +85,26 @@ function serveStatic(req, res, urlPath) {
     return serveFromDir(res, ROOT, urlPath);
   }
   return serveFromDir(res, UI_DIR, relative);
+}
+
+function serveGalleryFile(res, id, asThumb) {
+  const item = engines.gallery.getItemById(id);
+  if (!item) {
+    sendJson(res, 404, { error: 'Media not found — scan the gallery first' });
+    return;
+  }
+  const filePath = asThumb ? engines.gallery.getThumbPath(item) : item.path;
+  if (!filePath || !fs.existsSync(filePath)) {
+    sendJson(res, 404, { error: 'File missing on disk' });
+    return;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] ?? 'application/octet-stream',
+    'Access-Control-Allow-Origin': '*',
+    'Cache-Control': 'no-store',
+  });
+  fs.createReadStream(filePath).pipe(res);
 }
 
 function serveTrack(req, res, id) {
@@ -186,6 +212,35 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && url.pathname.startsWith('/api/player/stream/')) {
     const id = decodeURIComponent(url.pathname.slice('/api/player/stream/'.length));
     serveTrack(req, res, id);
+    return;
+  }
+
+  if (route === 'GET /api/desktop') {
+    const probe = url.searchParams.get('probe') !== '0';
+    sendJson(res, 200, await engines.desktopHub.getDesktopSnapshot({ probe }));
+    return;
+  }
+
+  if (route === 'GET /api/gallery') {
+    sendJson(res, 200, engines.gallery.getIndexOrEmpty());
+    return;
+  }
+
+  if (route === 'POST /api/gallery/scan') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    sendJson(res, 200, await engines.gallery.scanGallery(body.roots));
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/api/gallery/file/')) {
+    const id = decodeURIComponent(url.pathname.slice('/api/gallery/file/'.length));
+    serveGalleryFile(res, id, false);
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/api/gallery/thumb/')) {
+    const id = decodeURIComponent(url.pathname.slice('/api/gallery/thumb/'.length));
+    serveGalleryFile(res, id, true);
     return;
   }
 

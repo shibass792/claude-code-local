@@ -11,11 +11,12 @@
     <aside class="sidebar">
       <div class="logo">
         <h2>🎧 SHIBASS <span>STUDIO</span></h2>
-        <p class="logo-sub">Desktop Approval Hub</p>
+        <p class="logo-sub">פאנל שולחן העבודה</p>
       </div>
 
       <nav class="nav-menu" id="nav-menu">
-        <button class="nav-btn active" data-tab="approval-tab">👁️ ממתינים לאישור</button>
+        <button class="nav-btn active" data-tab="desktop-tab">🖥️ שולחן עבודה</button>
+        <button class="nav-btn" data-tab="approval-tab">👁️ ממתינים לאישור</button>
         <button class="nav-btn" data-tab="radar-tab">📡 רדאר השראה ומתחרים</button>
         <button class="nav-btn" data-tab="create-tab">🎬 יצירת סרטון חדש</button>
         <button class="nav-btn" data-tab="engines-tab">⚙️ מנועים אמיתיים</button>
@@ -30,7 +31,56 @@
     </aside>
 
     <main class="content-area">
-      <section id="approval-tab" class="tab-content active">
+      <section id="desktop-tab" class="tab-content active">
+        <header class="tab-header row-header">
+          <div>
+            <h1>שולחן העבודה — הכל במקום אחד</h1>
+            <p id="desktop-stamp">מידע חי, תמונות, פוסטרים מרינדורים וסטטוס שירותים</p>
+          </div>
+          <div class="engine-actions">
+            <button class="btn btn-secondary" id="btn-refresh-desktop" type="button">רענן הכל</button>
+            <button class="btn btn-secondary" id="btn-scan-gallery" type="button">סרוק תמונות ווידאו</button>
+            <button class="btn btn-secondary" id="btn-desktop-music" type="button">סרוק מוזיקה</button>
+          </div>
+        </header>
+
+        <div class="kpi-grid" id="kpi-grid"></div>
+
+        <div class="desktop-columns">
+          <section class="desktop-card">
+            <h2>סטטוס מנועים</h2>
+            <div class="engine-pills" id="engine-pills"></div>
+          </section>
+          <section class="desktop-card">
+            <h2>ממתינים לאישור</h2>
+            <div class="pending-strip" id="pending-strip"></div>
+          </section>
+        </div>
+
+        <section class="desktop-card">
+          <h2>גלריה — תמונות ופוסטרים</h2>
+          <p class="muted" id="gallery-status">אין אינדקס — לחץ סרוק תמונות</p>
+          <div class="gallery-grid" id="gallery-grid"></div>
+        </section>
+
+        <section class="desktop-card">
+          <h2>מפת שירותים מקומית</h2>
+          <div class="service-grid" id="service-grid"></div>
+        </section>
+
+        <div class="desktop-columns">
+          <section class="desktop-card">
+            <h2>ספריית מוזיקה</h2>
+            <ul class="track-chips" id="desktop-tracks"></ul>
+          </section>
+          <section class="desktop-card">
+            <h2>לוג אחרון</h2>
+            <pre class="engine-log desktop-log" id="desktop-log" dir="ltr"></pre>
+          </section>
+        </div>
+      </section>
+
+      <section id="approval-tab" class="tab-content">
         <header class="tab-header">
           <h1>תצוגה מקדימה ואישור פרסום</h1>
           <p>שום תוכן אינו עולה לרשת ללא אישורך המפורש — יש לצפות בסרטון לפחות פעם אחת</p>
@@ -185,6 +235,12 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <button class="lightbox-close" id="lightbox-close" type="button">סגור</button>
+    <img id="lightbox-image" alt="">
+    <video id="lightbox-video" controls playsinline></video>
+    <p id="lightbox-caption"></p>
+  </div>
   <script src="app.js"></script>
 </body>
 </html>
