@@ -82,10 +82,28 @@ function importJsonIntoSqlite() {
   const init = ensureLocalDatabase();
   if (init.mode !== 'sqlite') return init;
 
-  const watchlist = readJson(path.join(DATA_DIR, 'watchlist.json'), []);
-  const feed = readJson(path.join(DATA_DIR, 'viral-feed.json'), []);
-  const pending = readJson(path.join(ROOT, 'output', 'pending_campaigns.json'), []);
-  const history = readJson(path.join(ROOT, 'output', 'publish_history.json'), []);
+  const watchlistResult = readJsonFile(path.join(DATA_DIR, 'watchlist.json'), []);
+  const feedResult = readJsonFile(path.join(DATA_DIR, 'viral-feed.json'), []);
+  const pendingResult = readJsonFile(path.join(ROOT, 'output', 'pending_campaigns.json'), []);
+  const historyResult = readJsonFile(path.join(ROOT, 'output', 'publish_history.json'), []);
+
+  const corrupt = [watchlistResult, feedResult, pendingResult, historyResult]
+    .filter((r) => r.corrupt)
+    .map((r) => r.path);
+  if (corrupt.length) {
+    return {
+      ok: false,
+      mode: 'sqlite',
+      error: `קבצי JSON פגומים — הייבוא בוטל: ${corrupt.join(', ')}`,
+      corrupt,
+      dbPath: DB_PATH,
+    };
+  }
+
+  const watchlist = watchlistResult.value;
+  const feed = feedResult.value;
+  const pending = pendingResult.value;
+  const history = historyResult.value;
 
   const stmts = ['BEGIN;'];
   for (const a of watchlist) {
@@ -134,11 +152,23 @@ function importJsonIntoSqlite() {
 }
 
 function readJson(filePath, fallback) {
+  return readJsonFile(filePath, fallback).value;
+}
+
+function readJsonFile(filePath, fallback) {
   try {
-    if (!fs.existsSync(filePath)) return fallback;
-    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
-  } catch {
-    return fallback;
+    if (!fs.existsSync(filePath)) {
+      return { value: fallback, missing: true, path: filePath };
+    }
+    return { value: JSON.parse(fs.readFileSync(filePath, 'utf8')), path: filePath };
+  } catch (err) {
+    // Distinguish corrupt/unreadable files from missing ones.
+    return {
+      value: fallback,
+      corrupt: true,
+      path: filePath,
+      error: err.message || String(err),
+    };
   }
 }
 
@@ -172,4 +202,5 @@ module.exports = {
   importJsonIntoSqlite,
   getLocalSqlStatus,
   sqliteAvailable,
+  readJsonFile,
 };

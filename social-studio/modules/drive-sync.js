@@ -64,20 +64,35 @@ function syncToDrive(options = {}) {
     };
   }
   if (!fs.existsSync(cfg.folderPath)) {
-    try {
-      fs.mkdirSync(cfg.folderPath, { recursive: true });
-    } catch (err) {
-      return { ok: false, error: `לא ניתן ליצור תיקיית Drive: ${err.message}` };
-    }
+    return {
+      ok: false,
+      error:
+        'תיקיית Drive לא קיימת — ודא ש-Google Drive Desktop רץ ושהנתיב ב-connections.json מצביע על תיקייה קיימת (לא נוצרת אוטומטית)',
+    };
+  }
+  if (!fs.statSync(cfg.folderPath).isDirectory()) {
+    return { ok: false, error: 'driveSync.folderPath אינו תיקייה' };
   }
 
-  // Refresh local SQL before push
+  // Refresh local SQL before push — surface failures instead of pushing stale data quietly.
+  let refresh = null;
   try {
-    localSql.ensureLocalDatabase();
-    localSql.importJsonIntoSqlite();
-    localSql.exportDump();
-  } catch {
-    // continue with whatever files exist
+    const ensured = localSql.ensureLocalDatabase();
+    const imported = localSql.importJsonIntoSqlite();
+    const dumped = localSql.exportDump();
+    refresh = { ensured, imported, dumped };
+    if (imported?.ok === false) {
+      return {
+        ok: false,
+        error: imported.error || 'ייבוא JSON→SQLite נכשל — הסנכרון בוטל',
+        refresh,
+      };
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: `רענון SQL לפני סנכרון נכשל: ${err.message || String(err)}`,
+    };
   }
 
   const copied = [];
@@ -95,7 +110,7 @@ function syncToDrive(options = {}) {
   };
   fs.writeFileSync(path.join(cfg.folderPath, 'sync-manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
 
-  return { ok: true, direction: 'to_drive', folderPath: cfg.folderPath, copied, manifest };
+  return { ok: true, direction: 'to_drive', folderPath: cfg.folderPath, copied, manifest, refresh };
 }
 
 function syncFromDrive(options = {}) {

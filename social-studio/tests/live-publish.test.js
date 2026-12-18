@@ -154,7 +154,7 @@ describe('live-publish orchestrator', () => {
 
 describe('publish server live + media route', () => {
   let server;
-  const port = 18788;
+  const port = 18789;
   const token = 'test-token-live';
   const baseUrl = `http://127.0.0.1:${port}`;
   let tmpVideo;

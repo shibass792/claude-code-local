@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS publish_history (
   dry_run INTEGER DEFAULT 1,
   urls_json TEXT,
   published_at TEXT NOT NULL,
-  server_job_id TEXT
+  server_job_id TEXT,
+  FOREIGN KEY (campaign_id) REFERENCES campaigns(id)
 );
 
 CREATE TABLE IF NOT EXISTS sync_log (

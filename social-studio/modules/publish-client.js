@@ -9,6 +9,22 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 
+function isLoopbackHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
+}
+
+function collectUtf8Body(res) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    res.on('data', (chunk) => chunks.push(chunk));
+    res.on('end', () => {
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
+    res.on('error', reject);
+  });
+}
+
 function postJson(urlString, body, headers = {}, timeoutMs = 4000) {
   return new Promise((resolve, reject) => {
     let url;
@@ -18,6 +34,16 @@ function postJson(urlString, body, headers = {}, timeoutMs = 4000) {
       reject(err);
       return;
     }
+
+    let settled = false;
+    let deadline = null;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      if (deadline) clearTimeout(deadline);
+      fn(value);
+    };
+
     const lib = url.protocol === 'https:' ? https : http;
     const payload = JSON.stringify(body);
     const req = lib.request(
@@ -28,33 +54,38 @@ function postJson(urlString, body, headers = {}, timeoutMs = 4000) {
         path: `${url.pathname}${url.search}`,
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
+          'Content-Type': 'application/json; charset=utf-8',
           'Content-Length': Buffer.byteLength(payload),
           ...headers,
         },
         timeout: timeoutMs,
       },
-      (res) => {
-        let data = '';
-        res.on('data', (chunk) => {
-          data += chunk;
-        });
-        res.on('end', () => {
+      async (res) => {
+        try {
+          const data = await collectUtf8Body(res);
           let parsed = null;
           try {
             parsed = data ? JSON.parse(data) : {};
           } catch {
             parsed = { raw: data };
           }
-          resolve({ status: res.statusCode || 0, body: parsed });
-        });
+          finish(resolve, { status: res.statusCode || 0, body: parsed });
+        } catch (err) {
+          finish(reject, err);
+        }
       }
     );
+
+    deadline = setTimeout(() => {
+      req.destroy();
+      finish(reject, new Error('publish-server overall deadline'));
+    }, timeoutMs);
+
     req.on('timeout', () => {
       req.destroy();
-      reject(new Error('publish-server timeout'));
+      finish(reject, new Error('publish-server idle timeout'));
     });
-    req.on('error', reject);
+    req.on('error', (err) => finish(reject, err));
     req.write(payload);
     req.end();
   });
@@ -78,18 +109,21 @@ function getJson(urlString, timeoutMs = 1200) {
         path: `${url.pathname}${url.search}`,
         timeout: timeoutMs,
       },
-      (res) => {
-        let data = '';
-        res.on('data', (chunk) => {
-          data += chunk;
-        });
-        res.on('end', () => {
+      async (res) => {
+        try {
+          const data = await collectUtf8Body(res);
           try {
-            resolve({ online: res.statusCode === 200, body: JSON.parse(data || '{}'), status: res.statusCode });
+            resolve({
+              online: res.statusCode === 200,
+              body: JSON.parse(data || '{}'),
+              status: res.statusCode,
+            });
           } catch {
             resolve({ online: res.statusCode === 200, body: null, status: res.statusCode });
           }
-        });
+        } catch {
+          resolve({ online: false, body: null });
+        }
       }
     );
     req.on('error', () => resolve({ online: false, body: null }));
@@ -115,6 +149,19 @@ async function forwardApprovedCampaign(campaign, platforms, cfg = {}) {
     return { forwarded: false, reason: 'publishServer.enabled=false' };
   }
   const baseUrl = (cfg.baseUrl || 'http://127.0.0.1:8787').replace(/\/$/, '');
+  let parsedBase;
+  try {
+    parsedBase = new URL(baseUrl);
+  } catch (err) {
+    return { forwarded: false, error: `baseUrl לא תקין: ${err.message}` };
+  }
+  if (parsedBase.protocol === 'http:' && !isLoopbackHost(parsedBase.hostname)) {
+    return {
+      forwarded: false,
+      error: 'publishServer.baseUrl חייב להיות HTTPS מחוץ ל-localhost (טוקן לא יישלח ב-HTTP רגיל)',
+    };
+  }
+
   const token = cfg.sharedToken || '';
   const live = Boolean(cfg.preferLive || cfg.live);
   const timeoutMs = live ? cfg.liveTimeoutMs || 120000 : cfg.timeoutMs || 8000;
@@ -136,15 +183,13 @@ async function forwardApprovedCampaign(campaign, platforms, cfg = {}) {
     mediaBaseUrl: cfg.mediaBaseUrl || '',
   };
 
+  const headers = {};
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   try {
-    const res = await postJson(
-      `${baseUrl}/v1/publish`,
-      payload,
-      {
-        Authorization: `Bearer ${token}`,
-      },
-      timeoutMs
-    );
+    const res = await postJson(`${baseUrl}/v1/publish`, payload, headers, timeoutMs);
     return {
       forwarded: res.status >= 200 && res.status < 300 && res.body?.ok !== false,
       status: res.status,
@@ -165,4 +210,5 @@ module.exports = {
   forwardApprovedCampaign,
   postJson,
   getJson,
+  isLoopbackHost,
 };

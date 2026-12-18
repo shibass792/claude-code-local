@@ -90,9 +90,16 @@ function ensureConfig() {
 }
 
 function appendLog(entry) {
-  const log = readJson(LOG_PATH, []);
-  log.unshift(entry);
-  writeJson(LOG_PATH, log.slice(0, 200));
+  try {
+    const parsed = readJson(LOG_PATH, []);
+    const log = Array.isArray(parsed) ? parsed : [];
+    log.unshift(entry);
+    writeJson(LOG_PATH, log.slice(0, 200));
+    return { ok: true };
+  } catch (err) {
+    // Never fail the publish response because logging failed.
+    return { ok: false, error: err.message || String(err) };
+  }
 }
 
 function sendJson(res, status, body) {
@@ -129,10 +136,21 @@ function sendFile(res, filePath, downloadName) {
   res.end(data);
 }
 
-function readBody(req) {
+const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB — publish payloads are JSON metadata
+
+function readBody(req, { maxBytes = MAX_BODY_BYTES } = {}) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > maxBytes) {
+        reject(new Error(`גוף בקשה גדול מדי (מעל ${maxBytes} בתים)`));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw) return resolve({});
@@ -234,7 +252,7 @@ async function handlePublish(req, res, cfg) {
     }
   }
 
-  appendLog({
+  const logResult = appendLog({
     jobId,
     campaignId: body.campaign.id,
     platforms: body.platforms,
@@ -246,6 +264,9 @@ async function handlePublish(req, res, cfg) {
     error: result.error,
     at: receivedAt,
   });
+  if (!logResult.ok) {
+    result.logWarning = logResult.error;
+  }
 
   return sendJson(res, result.ok ? 200 : 502, result);
 }
@@ -349,39 +370,51 @@ function handleStatic(req, res, url) {
 
 function createServer(cfg) {
   return http.createServer(async (req, res) => {
-    const url = new URL(req.url || '/', `http://${cfg.host}:${cfg.port}`);
-
-    if (req.method === 'GET' && url.pathname === '/v1/health') {
-      return handleHealth(req, res, cfg);
-    }
-    if (req.method === 'POST' && url.pathname === '/v1/publish') {
-      return handlePublish(req, res, cfg);
-    }
-    if (req.method === 'GET' && url.pathname.startsWith('/media/')) {
-      return handleMedia(req, res, url);
+    let url;
+    try {
+      url = new URL(req.url || '/', `http://${cfg.host}:${cfg.port}`);
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Invalid request URL' });
     }
 
-    if (req.method === 'GET' && cfg.serveStatic !== false) {
-      const handled = handleStatic(req, res, url);
-      if (handled !== null) return handled;
-    }
+    try {
+      if (req.method === 'GET' && url.pathname === '/v1/health') {
+        return handleHealth(req, res, cfg);
+      }
+      if (req.method === 'POST' && url.pathname === '/v1/publish') {
+        return handlePublish(req, res, cfg);
+      }
+      if (req.method === 'GET' && url.pathname.startsWith('/media/')) {
+        return handleMedia(req, res, url);
+      }
 
-    if (req.method === 'GET' && (url.pathname === '/v1' || url.pathname === '/api')) {
-      return sendJson(res, 200, {
-        service: 'shibass-publish-server',
-        endpoints: [
-          'GET /',
-          'GET /studio/',
-          'GET /downloads/*',
-          'GET /sql/schema.sql',
-          'GET /media/:token/:file',
-          'GET /v1/health',
-          'POST /v1/publish',
-        ],
-      });
-    }
+      if (req.method === 'GET' && cfg.serveStatic !== false) {
+        const handled = handleStatic(req, res, url);
+        if (handled !== null) return handled;
+      }
 
-    return sendJson(res, 404, { ok: false, error: 'Not found' });
+      if (req.method === 'GET' && (url.pathname === '/v1' || url.pathname === '/api')) {
+        return sendJson(res, 200, {
+          service: 'shibass-publish-server',
+          endpoints: [
+            'GET /',
+            'GET /studio/',
+            'GET /downloads/*',
+            'GET /sql/schema.sql',
+            'GET /media/:token/:file',
+            'GET /v1/health',
+            'POST /v1/publish',
+          ],
+        });
+      }
+
+      return sendJson(res, 404, { ok: false, error: 'Not found' });
+    } catch (err) {
+      if (!res.headersSent) {
+        return sendJson(res, 500, { ok: false, error: err.message || 'Internal server error' });
+      }
+      return undefined;
+    }
   });
 }
 
