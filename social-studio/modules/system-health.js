@@ -98,6 +98,7 @@ function defaultConnectionsConfig() {
       enabled: false,
       accessToken: '',
       pageId: '',
+      igUserId: '',
       note: 'Meta Graph API — Instagram Reels publish',
     },
     facebook: {
@@ -147,7 +148,15 @@ function ensureConnectionsConfig() {
       : defaults;
     writeJson(CONNECTIONS_FILE, seed);
   } else {
-    const current = readJson(CONNECTIONS_FILE, {});
+    let current;
+    try {
+      current = JSON.parse(fs.readFileSync(CONNECTIONS_FILE, 'utf8'));
+    } catch {
+      return defaults;
+    }
+    if (!current || typeof current !== 'object' || Array.isArray(current)) {
+      return defaults;
+    }
     let changed = false;
     for (const [key, value] of Object.entries(defaults)) {
       if (current[key] === undefined) {
@@ -156,6 +165,7 @@ function ensureConnectionsConfig() {
       }
     }
     if (changed) writeJson(CONNECTIONS_FILE, current);
+    return current;
   }
   if (!fs.existsSync(TOKENS_STUB)) {
     writeJson(TOKENS_STUB, {
@@ -328,7 +338,7 @@ async function buildHealthReport(options = {}) {
       nameHe: 'Ollama (כיתובי AI מקומי)',
       nameEn: 'Ollama local LLM',
       category: 'tools',
-      status: ollamaProbe.online ? STATUS.OK : ollamaBin || cfg.ollama?.enabled ? STATUS.WARN : STATUS.WARN,
+      status: ollamaProbe.online ? STATUS.OK : STATUS.WARN,
       working: ollamaProbe.online,
       summary: ollamaProbe.online ? 'עובד' : 'לא מחובר',
       detail: ollamaProbe.online
@@ -453,7 +463,7 @@ async function buildHealthReport(options = {}) {
       nameHe: 'סנכרון Google Drive',
       nameEn: 'Google Drive Desktop sync',
       category: 'tools',
-      status: driveStatus.folderExists ? STATUS.OK : cfg.driveSync?.folderPath ? STATUS.WARN : STATUS.WARN,
+      status: driveStatus.folderExists ? STATUS.OK : STATUS.WARN,
       working: Boolean(driveStatus.folderExists),
       summary: driveStatus.folderExists ? 'תיקייה מוכנה' : 'אופציונלי',
       detail: driveStatus.folderExists
@@ -554,9 +564,16 @@ function repairLocalSystems() {
       message: `SQL מקומי: ${sqlInit.mode} (${path.basename(sqlInit.dbPath || 'schema')})`,
     });
     if (sqlInit.mode === 'sqlite') {
-      localSql.importJsonIntoSqlite();
-      localSql.exportDump();
-      actions.push({ id: 'local-sql-import', ok: true, message: 'ייבוא JSON→SQLite + dump' });
+      const imported = localSql.importJsonIntoSqlite();
+      const dumped = localSql.exportDump();
+      const importOk = Boolean(imported.ok && dumped.ok);
+      actions.push({
+        id: 'local-sql-import',
+        ok: importOk,
+        message: importOk
+          ? 'ייבוא JSON→SQLite + dump'
+          : imported.error || dumped.error || 'ייבוא JSON→SQLite או dump נכשל',
+      });
     }
   } catch (err) {
     actions.push({ id: 'local-sql', ok: false, message: err.message || 'שגיאת SQL מקומי' });

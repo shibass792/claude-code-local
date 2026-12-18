@@ -56,6 +56,7 @@ async function publishTikTokPullFromUrl(campaign, mediaUrl, cfg, { request = req
   return {
     ok: true,
     platform: 'tiktok',
+    inbox: true,
     publishId,
     title: buildTitle(campaign),
     note: 'הסרטון נשלח ל-inbox של היוצר ב-TikTok — יש לאשר ולפרסם באפליקציה',

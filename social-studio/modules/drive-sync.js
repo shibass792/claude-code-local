@@ -97,19 +97,35 @@ function syncToDrive(options = {}) {
   }
 
   const copied = [];
-  for (const file of listSyncFiles()) {
-    const dest = path.join(cfg.folderPath, file.name);
-    copyFile(file.src, dest);
-    copied.push(file.name);
-  }
+  let failedFile = null;
+  let manifest;
+  try {
+    for (const file of listSyncFiles()) {
+      failedFile = file.name;
+      const dest = path.join(cfg.folderPath, file.name);
+      copyFile(file.src, dest);
+      copied.push(file.name);
+    }
 
-  const manifest = {
-    syncedAt: new Date().toISOString(),
-    direction: 'to_drive',
-    files: copied,
-    note: 'Local SQL + JSON mirrored into Google Drive Desktop folder. Hosting DB not required yet.',
-  };
-  fs.writeFileSync(path.join(cfg.folderPath, 'sync-manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+    manifest = {
+      syncedAt: new Date().toISOString(),
+      direction: 'to_drive',
+      files: copied,
+      note: 'Local SQL + JSON mirrored into Google Drive Desktop folder. Hosting DB not required yet.',
+    };
+    failedFile = 'sync-manifest.json';
+    fs.writeFileSync(path.join(cfg.folderPath, 'sync-manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
+  } catch (err) {
+    return {
+      ok: false,
+      direction: 'to_drive',
+      folderPath: cfg.folderPath,
+      copied,
+      failedFile,
+      refresh,
+      error: `העתקת ${failedFile || 'קובץ'} ל-Drive נכשלה: ${err.message || String(err)}`,
+    };
+  }
 
   return { ok: true, direction: 'to_drive', folderPath: cfg.folderPath, copied, manifest, refresh };
 }
@@ -134,6 +150,16 @@ function assertPullSource(src, name) {
       throw new Error(`${name} נכשל בבדיקת שלמות SQLite`);
     }
   }
+}
+
+function uniqueBackupPath(dest, stamp) {
+  let candidate = `${dest}.${stamp}.bak`;
+  let counter = 1;
+  while (fs.existsSync(candidate)) {
+    candidate = `${dest}.${stamp}-${counter}.bak`;
+    counter += 1;
+  }
+  return candidate;
 }
 
 function syncFromDrive(options = {}) {
@@ -169,10 +195,11 @@ function syncFromDrive(options = {}) {
 
   const backups = [];
   const created = [];
+  const runStamp = new Date().toISOString().replace(/[:.]/g, '-');
   try {
     for (const item of planned) {
       if (fs.existsSync(item.dest)) {
-        const bak = `${item.dest}.bak`;
+        const bak = uniqueBackupPath(item.dest, runStamp);
         fs.copyFileSync(item.dest, bak);
         backups.push({ dest: item.dest, bak });
       } else {

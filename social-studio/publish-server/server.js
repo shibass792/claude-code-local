@@ -89,12 +89,31 @@ function ensureConfig() {
   return { ...defaultConfig(), ...readJson(CONFIG_PATH, {}) };
 }
 
-function appendLog(entry) {
+function appendLog(entry, logPath = LOG_PATH) {
   try {
-    const parsed = readJson(LOG_PATH, []);
-    const log = Array.isArray(parsed) ? parsed : [];
+    let log = [];
+    if (fs.existsSync(logPath)) {
+      let parsed;
+      try {
+        parsed = JSON.parse(fs.readFileSync(logPath, 'utf8'));
+      } catch {
+        return {
+          ok: false,
+          corrupt: true,
+          error: 'publish-log.json פגום — הלוג הקיים נשמר ולא הוחלף',
+        };
+      }
+      if (!Array.isArray(parsed)) {
+        return {
+          ok: false,
+          corrupt: true,
+          error: 'publish-log.json פגום — הלוג הקיים נשמר ולא הוחלף',
+        };
+      }
+      log = parsed;
+    }
     log.unshift(entry);
-    writeJson(LOG_PATH, log.slice(0, 200));
+    writeJson(logPath, log.slice(0, 200));
     return { ok: true };
   } catch (err) {
     // Never fail the publish response because logging failed.
@@ -112,28 +131,68 @@ function sendJson(res, status, body) {
 }
 
 function safeResolve(rootDir, requestPath) {
-  const cleaned = path.normalize(requestPath).replace(/^(\.\.[/\\])+/, '');
-  const absolute = path.join(rootDir, cleaned);
-  if (!absolute.startsWith(rootDir)) return null;
+  let decoded;
+  try {
+    decoded = decodeURIComponent(String(requestPath || ''));
+  } catch {
+    return null;
+  }
+  if (decoded.includes('\0')) return null;
+  const resolvedRoot = path.resolve(rootDir);
+  const cleaned = decoded.replace(/^[/\\]+/, '');
+  const absolute = path.resolve(resolvedRoot, cleaned);
+  if (absolute !== resolvedRoot && !absolute.startsWith(resolvedRoot + path.sep)) {
+    return null;
+  }
   return absolute;
 }
 
 function sendFile(res, filePath, downloadName) {
-  if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-    return sendJson(res, 404, { ok: false, error: 'File not found' });
+  if (!filePath) {
+    sendJson(res, 404, { ok: false, error: 'File not found' });
+    return true;
   }
-  const ext = path.extname(filePath).toLowerCase();
-  const type = MIME[ext] || 'application/octet-stream';
-  const headers = {
-    'Content-Type': type,
-  };
-  if (downloadName) {
-    headers['Content-Disposition'] = `attachment; filename="${downloadName}"`;
-  }
-  const data = fs.readFileSync(filePath);
-  headers['Content-Length'] = data.length;
-  res.writeHead(200, headers);
-  res.end(data);
+  fs.stat(filePath, (statErr, stat) => {
+    if (statErr || !stat || !stat.isFile()) {
+      if (!res.headersSent && !res.writableEnded) {
+        sendJson(res, 404, { ok: false, error: 'File not found' });
+      }
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    const type = MIME[ext] || 'application/octet-stream';
+    const headers = {
+      'Content-Type': type,
+      'Content-Length': stat.size,
+    };
+    if (downloadName) {
+      headers['Content-Disposition'] = `attachment; filename="${downloadName}"`;
+    }
+    const stream = fs.createReadStream(filePath);
+    stream.once('open', () => {
+      if (res.writableEnded || res.destroyed) {
+        stream.destroy();
+        return;
+      }
+      res.writeHead(200, headers);
+      stream.pipe(res);
+    });
+    stream.on('error', (err) => {
+      if (!res.headersSent && !res.writableEnded) {
+        const status = err && err.code === 'ENOENT' ? 404 : 500;
+        const message = status === 404 ? 'File not found' : err.message || 'File read error';
+        sendJson(res, status, { ok: false, error: message });
+      } else if (!res.destroyed) {
+        res.destroy(err);
+      }
+    });
+    res.on('close', () => {
+      if (!res.writableEnded && !stream.destroyed) {
+        stream.destroy();
+      }
+    });
+  });
+  return true;
 }
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MiB — publish payloads are JSON metadata
@@ -297,7 +356,7 @@ function handleHealth(_req, res, cfg) {
     cfg.dryRun === false &&
       cfg.mediaBaseUrl &&
       /^https:\/\//i.test(cfg.mediaBaseUrl) &&
-      ((cfg.instagram?.accessToken && (cfg.instagram?.pageId || cfg.instagram?.igUserId)) ||
+      ((cfg.instagram?.accessToken && cfg.instagram?.igUserId) ||
         (cfg.facebook?.accessToken && cfg.facebook?.pageId) ||
         cfg.tiktok?.accessToken)
   );
@@ -453,4 +512,7 @@ module.exports = {
   assertApprovedPayload,
   authOk,
   handleStatic,
+  appendLog,
+  sendFile,
+  safeResolve,
 };

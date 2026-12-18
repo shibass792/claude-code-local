@@ -99,6 +99,7 @@ BEGIN
 END;
 
 CREATE INDEX IF NOT EXISTS idx_campaigns_status ON campaigns(status);
+CREATE INDEX IF NOT EXISTS idx_campaigns_remix_from ON campaigns(remix_from);
 CREATE INDEX IF NOT EXISTS idx_viral_artist ON viral_posts(artist_id);
 CREATE INDEX IF NOT EXISTS idx_history_campaign ON publish_history(campaign_id);
 

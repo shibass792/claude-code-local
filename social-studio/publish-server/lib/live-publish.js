@@ -68,7 +68,7 @@ async function runLivePublish(payload, cfg, jobId, deps = {}) {
   if (wants(platforms, 'instagram')) {
     const igCfg = {
       accessToken: cfg.instagram?.accessToken || cfg.meta?.accessToken,
-      igUserId: cfg.instagram?.igUserId || cfg.instagram?.pageId,
+      igUserId: cfg.instagram?.igUserId,
       pageId: cfg.instagram?.pageId,
     };
     const ig = await publishIg(campaign, mediaUrl, igCfg, deps);
@@ -94,7 +94,11 @@ async function runLivePublish(payload, cfg, jobId, deps = {}) {
       openId: cfg.tiktok?.openId,
     };
     const tt = await publishTt(campaign, mediaUrl, ttCfg, deps);
-    results.push({ ...tt, platform: tt.platform || 'tiktok' });
+    results.push({
+      ...tt,
+      platform: tt.platform || 'tiktok',
+      ...(tt.ok && tt.inbox !== false ? { inbox: true } : {}),
+    });
     if (tt.ok) {
       urls.tiktok = tt.publishId
         ? `tiktok:inbox:${tt.publishId}`
@@ -104,9 +108,22 @@ async function runLivePublish(payload, cfg, jobId, deps = {}) {
     }
   }
 
-  const published = results.filter((r) => r.ok && !r.skipped);
+  const isInbox = (r) => Boolean(r.inbox || (r.platform === 'tiktok' && r.ok && !r.skipped));
+  const published = results.filter((r) => r.ok && !r.skipped && !isInbox(r));
+  const inboxSent = results.filter((r) => r.ok && !r.skipped && isInbox(r));
   const attempted = results.filter((r) => !r.skipped);
   const allAttemptedOk = attempted.length > 0 && attempted.every((r) => r.ok);
+
+  let note;
+  if (published.length > 0 && inboxSent.length > 0) {
+    note = 'פרסום חי הושלם (ובנוסף נשלח ל-inbox ב-TikTok לאישור באפליקציה)';
+  } else if (published.length > 0) {
+    note = 'פרסום חי הושלם';
+  } else if (inboxSent.length > 0) {
+    note = 'הסרטון נשלח ל-inbox ב-TikTok בלבד — לא פורסם עדיין, יש לאשר ולפרסם באפליקציה';
+  } else {
+    note = 'לא פורסם — בדוק טוקנים / mediaBaseUrl / שגיאות';
+  }
 
   return {
     ok: allAttemptedOk,
@@ -120,11 +137,9 @@ async function runLivePublish(payload, cfg, jobId, deps = {}) {
     results,
     urls,
     publishedCount: published.length,
+    inboxCount: inboxSent.length,
     error: errors.length ? errors.join('; ') : undefined,
-    note:
-      published.length > 0
-        ? 'פרסום חי הושלם (או נשלח ל-inbox ב-TikTok)'
-        : 'לא פורסם — בדוק טוקנים / mediaBaseUrl / שגיאות',
+    note,
   };
 }
 

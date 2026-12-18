@@ -83,6 +83,15 @@ async function markCurrentWatched() {
   }
 }
 
+function toFileUrl(filePath) {
+  const normalized = String(filePath || '').replace(/\\/g, '/');
+  const encoded = normalized
+    .split('/')
+    .map((part, idx) => (idx === 0 && /^[a-zA-Z]:$/.test(part) ? part : encodeURIComponent(part)))
+    .join('/');
+  return normalized.startsWith('/') ? `file://${encoded}` : `file:///${encoded}`;
+}
+
 function fillCampaignForm(campaign) {
   currentCampaign = campaign;
   $('video-title').textContent = campaign.title;
@@ -99,7 +108,7 @@ function fillCampaignForm(campaign) {
   if (campaign.videoPath) {
     poster.classList.add('hidden');
     player.classList.remove('hidden');
-    player.src = `file://${campaign.videoPath}`;
+    player.src = toFileUrl(campaign.videoPath);
   } else {
     player.removeAttribute('src');
     player.load();
@@ -531,7 +540,11 @@ async function approveCurrent() {
   };
   const res = await window.api.approveAndPublish(payload);
   if (res.success) {
-    setMessage($('action-message'), 'נרשם לפרסום (dry-run). מנהרת HTTPS + API יחוברו בשלב הבא.', 'ok');
+    const msg =
+      res.dryRun === false
+        ? res.serverForward?.body?.note || 'פורסם בחי בהצלחה.'
+        : 'נרשם לפרסום (dry-run). מנהרת HTTPS + API יחוברו בשלב הבא.';
+    setMessage($('action-message'), msg, 'ok');
     await loadApprovalQueue();
     await loadDashboard();
   } else {
@@ -565,10 +578,18 @@ function wireEvents() {
     if (!window.api?.initLocalSql) return;
     const res = await window.api.initLocalSql();
     const mode = res.ensure?.mode || '?';
+    const ok = Boolean(
+      res.ensure?.ok && (mode !== 'sqlite' || (res.imported?.ok && res.dump?.ok))
+    );
+    const errDetail = res.imported?.ok === false
+      ? ` · ${res.imported.error || 'ייבוא נכשל'}`
+      : res.dump?.ok === false
+        ? ` · ${res.dump.error || 'ייצוא dump נכשל'}`
+        : '';
     setMessage(
       $('storage-message'),
-      `SQL מקומי: ${mode} · נשאר במחשב עד אחסון · ${res.status?.dbPath || ''}`,
-      res.ensure?.ok ? 'ok' : 'error'
+      `SQL מקומי: ${mode} · נשאר במחשב עד אחסון · ${res.status?.dbPath || ''}${errDetail}`,
+      ok ? 'ok' : 'error'
     );
     await loadConnections();
   });

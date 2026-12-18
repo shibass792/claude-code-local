@@ -12,6 +12,7 @@ const {
   resolveMediaFile,
   STAGING_DIR,
 } = require('../publish-server/lib/media');
+const { requestJson } = require('../publish-server/lib/http-json');
 const { buildCaption, publishInstagramReel } = require('../publish-server/lib/meta-publish');
 const { buildTitle, publishTikTokPullFromUrl } = require('../publish-server/lib/tiktok-publish');
 const { runLivePublish } = require('../publish-server/lib/live-publish');
@@ -110,7 +111,7 @@ describe('live-publish orchestrator', () => {
       },
       {
         dryRun: false,
-        instagram: { accessToken: 'a', pageId: 'ig' },
+        instagram: { accessToken: 'a', igUserId: 'ig' },
         tiktok: { accessToken: 'b' },
       },
       'job_live_1',
@@ -131,9 +132,66 @@ describe('live-publish orchestrator', () => {
     );
     assert.equal(result.ok, true);
     assert.equal(result.dryRun, false);
-    assert.equal(result.publishedCount, 2);
+    assert.equal(result.publishedCount, 1);
+    assert.equal(result.inboxCount, 1);
     assert.ok(result.urls.instagram);
     assert.ok(result.urls.tiktok);
+  });
+
+  it('requires igUserId for Instagram and does not fall back to pageId', async () => {
+    let requestCalled = false;
+    const result = await runLivePublish(
+      {
+        platforms: ['instagram'],
+        campaign: { id: 'c_ig_missing', captionEn: 'No igUserId' },
+        publicMediaUrl: 'https://cdn.example/live.mp4',
+      },
+      {
+        dryRun: false,
+        instagram: { accessToken: 'tok', pageId: 'fb_page_123' },
+      },
+      'job_ig_missing',
+      {
+        request: async () => {
+          requestCalled = true;
+          return { ok: true, status: 200, body: { id: 'unexpected' } };
+        },
+      }
+    );
+    assert.equal(requestCalled, false);
+    assert.equal(result.ok, false);
+    assert.equal(result.publishedCount, 0);
+    assert.equal(result.results[0].platform, 'instagram');
+    assert.equal(result.results[0].skipped, true);
+  });
+
+  it('excludes TikTok inbox uploads from publishedCount and notes inbox status', async () => {
+    const result = await runLivePublish(
+      {
+        platforms: ['tiktok'],
+        campaign: { id: 'c_tt_inbox', captionEn: 'Inbox only' },
+        publicMediaUrl: 'https://cdn.example/live.mp4',
+      },
+      {
+        dryRun: false,
+        tiktok: { accessToken: 'tt_tok' },
+      },
+      'job_tt_inbox',
+      {
+        publishTt: async () => ({
+          ok: true,
+          platform: 'tiktok',
+          inbox: true,
+          publishId: 'tt_inbox_1',
+        }),
+      }
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.publishedCount, 0);
+    assert.equal(result.inboxCount, 1);
+    assert.equal(result.urls.tiktok, 'tiktok:inbox:tt_inbox_1');
+    assert.match(result.note, /inbox/);
+    assert.doesNotMatch(result.note, /פרסום חי הושלם/);
   });
 
   it('fails clearly without HTTPS media', async () => {
@@ -224,5 +282,28 @@ describe('publish server live + media route', () => {
       }).on('error', reject);
     });
     assert.equal(status, 200);
+  });
+
+  it('decodes split multi-byte UTF-8 chunks and rejects non-HTTP protocols in requestJson', async () => {
+    const payloadBuf = Buffer.from(JSON.stringify({ msg: 'שלום' }), 'utf8');
+    // Split directly inside a 2-byte Hebrew character so naive string += chunk corrupts it.
+    const splitAt = payloadBuf.indexOf('שלום') + 1;
+    const srv = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.write(payloadBuf.subarray(0, splitAt));
+      setTimeout(() => {
+        res.end(payloadBuf.subarray(splitAt));
+      }, 10);
+    });
+    await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+    const { port: utf8Port } = srv.address();
+    try {
+      const res = await requestJson('GET', `http://127.0.0.1:${utf8Port}/`);
+      assert.equal(res.ok, true);
+      assert.equal(res.body.msg, 'שלום');
+      await assert.rejects(() => requestJson('GET', 'ftp://example.com/file'), /Unsupported protocol/);
+    } finally {
+      await new Promise((resolve) => srv.close(resolve));
+    }
   });
 });

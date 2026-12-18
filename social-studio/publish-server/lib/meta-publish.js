@@ -41,10 +41,10 @@ async function waitForIgContainer(containerId, accessToken, { request = requestJ
 }
 
 async function publishInstagramReel(campaign, mediaUrl, cfg, { request = requestJson, graphBase = DEFAULT_GRAPH } = {}) {
-  const igUserId = cfg.igUserId || cfg.pageId;
+  const igUserId = cfg.igUserId;
   const accessToken = cfg.accessToken;
   if (!accessToken || !igUserId) {
-    return { ok: false, skipped: true, error: 'חסר accessToken או igUserId/pageId ל-Instagram' };
+    return { ok: false, skipped: true, error: 'חסר accessToken או igUserId ל-Instagram' };
   }
 
   const caption = buildCaption(campaign);

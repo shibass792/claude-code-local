@@ -19,13 +19,24 @@ function readPublishServerConfig() {
 }
 
 async function resolvePublishMode(options = {}) {
+  const overrideCfg = options.publishServerCfg;
   if (options.dryRun === false) {
-    return { dryRun: false, preferLive: true, reason: 'options.dryRun=false' };
+    return {
+      dryRun: false,
+      preferLive: true,
+      reason: 'options.dryRun=false',
+      ...(overrideCfg ? { publishServerCfg: overrideCfg } : {}),
+    };
   }
   if (options.dryRun === true) {
-    return { dryRun: true, preferLive: false, reason: 'options.dryRun=true' };
+    return {
+      dryRun: true,
+      preferLive: false,
+      reason: 'options.dryRun=true',
+      ...(overrideCfg ? { publishServerCfg: overrideCfg } : {}),
+    };
   }
-  const publishServerCfg = readPublishServerConfig();
+  const publishServerCfg = overrideCfg || readPublishServerConfig();
   if (!publishServerCfg.enabled) {
     return { dryRun: true, preferLive: false, reason: 'publishServer disabled' };
   }
@@ -220,7 +231,7 @@ async function publishCampaign(campaignData, options = {}) {
   };
 
   // Forward to publish server after local approval gate — only when enabled.
-  const publishServerCfg = mode.publishServerCfg || readPublishServerConfig();
+  const publishServerCfg = options.publishServerCfg || mode.publishServerCfg || readPublishServerConfig();
   if (publishServerCfg.enabled) {
     const remote = await forwardApprovedCampaign(campaign, campaign.platforms, {
       ...publishServerCfg,
@@ -242,6 +253,20 @@ async function publishCampaign(campaignData, options = {}) {
         result.success = false;
         result.error = remote.body.error || 'פרסום חי בשרת נכשל';
       }
+    } else {
+      result.success = false;
+      result.error =
+        remote.body?.error || remote.error || remote.reason || 'שליחה לשרת הפרסום נכשלה';
+      if (remote.body?.jobId) {
+        result.serverJobId = remote.body.jobId;
+      }
+      if (remote.body?.dryRun === false) {
+        result.dryRun = false;
+        result.serverDryRun = false;
+      }
+      if (remote.body?.urls) {
+        result.serverUrls = remote.body.urls;
+      }
     }
   } else {
     result.serverForward = { forwarded: false, reason: 'publishServer.enabled=false' };
@@ -261,17 +286,19 @@ async function publishCampaign(campaignData, options = {}) {
   results.unshift(result);
   writeJson(RESULTS_DB, results.slice(0, 200));
 
-  const history = readJson(HISTORY_DB, []);
-  history.unshift({
-    id: campaign.id,
-    title: campaign.title,
-    platforms: campaign.platforms,
-    publishedAt,
-    dryRun: result.dryRun,
-    urls: result.urls,
-    serverJobId: result.serverJobId,
-  });
-  writeJson(HISTORY_DB, history.slice(0, 200));
+  if (result.success) {
+    const history = readJson(HISTORY_DB, []);
+    history.unshift({
+      id: campaign.id,
+      title: campaign.title,
+      platforms: campaign.platforms,
+      publishedAt,
+      dryRun: result.dryRun,
+      urls: result.urls,
+      serverJobId: result.serverJobId,
+    });
+    writeJson(HISTORY_DB, history.slice(0, 200));
+  }
 
   return result;
 }

@@ -3,6 +3,7 @@
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const http = require('http');
 
 const approval = require('../modules/approval-publisher');
 const factory = require('../modules/campaign-factory');
@@ -116,5 +117,54 @@ describe('approval publisher gate', () => {
     assert.equal(remix.status, approval.STATUS.PENDING_APPROVAL);
     assert.equal(remix.templateId, 'sound_design');
     assert.equal(remix.remixFrom.artist, 'Astrix');
+  });
+
+  it('marks campaign FAILED and skips history when publish server forward fails', async () => {
+    const server = http.createServer((_req, res) => {
+      const payload = JSON.stringify({
+        ok: false,
+        dryRun: false,
+        error: 'Unauthorized — bad token',
+      });
+      res.writeHead(401, {
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload),
+      });
+      res.end(payload);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    try {
+      const created = factory.createCampaignFromTemplate({
+        templateId: 'drop_reaction',
+        title: 'Fail Forward Test',
+      });
+      const watched = approval.markWatched(created.id);
+      assert.equal(watched.success, true);
+
+      const result = await approval.publishCampaign(
+        { ...watched.campaign, platforms: ['instagram'] },
+        {
+          dryRun: false,
+          publishServerCfg: {
+            enabled: true,
+            baseUrl: `http://127.0.0.1:${port}`,
+            sharedToken: 'bad-token',
+          },
+        }
+      );
+
+      assert.equal(result.success, false);
+      assert.match(result.error || '', /Unauthorized/);
+
+      const stored = approval.loadAllCampaigns().find((c) => c.id === created.id);
+      assert.equal(stored.status, approval.STATUS.FAILED);
+      assert.equal(
+        approval.getPublishHistory().some((h) => h.id === created.id),
+        false
+      );
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

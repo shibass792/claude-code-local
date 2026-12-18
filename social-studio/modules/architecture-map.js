@@ -13,7 +13,16 @@ const RUNS = Object.freeze({
   EXTERNAL_API: 'external_api',
 });
 
-const ARCHITECTURE = Object.freeze({
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object') return value;
+  Object.freeze(value);
+  for (const key of Object.keys(value)) {
+    deepFreeze(value[key]);
+  }
+  return value;
+}
+
+const ARCHITECTURE = deepFreeze({
   summaryHe:
     'HTML/CMD/PS1 מהשרת. אישור בפאנל. SQL מקומי או Google Drive Desktop עד שתקנה אחסון.',
   rules: [
@@ -239,7 +248,7 @@ function enrichComponent(component) {
     runsOnHe: meta.runsOnHe,
     moveHint: meta.moveHint,
     moveHintHe: meta.moveHintHe,
-    contents: meta.contents,
+    contents: [...meta.contents],
   };
 }
 
@@ -252,12 +261,12 @@ function getArchitectureBoard() {
       runsOn: meta.runsOn,
       runsOnHe: meta.runsOnHe,
       moveHintHe: meta.moveHintHe,
-      contents: meta.contents,
+      contents: [...meta.contents],
     });
   }
   return {
     summaryHe: ARCHITECTURE.summaryHe,
-    rules: ARCHITECTURE.rules,
+    rules: ARCHITECTURE.rules.map((rule) => ({ ...rule })),
     byMove,
     runsLabels: {
       panel: 'פאנל מקומי',

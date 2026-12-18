@@ -3,6 +3,7 @@
     "enabled": false,
     "accessToken": "",
     "pageId": "",
+    "igUserId": "",
     "note": "Meta Graph API — Instagram Reels publish"
   },
   "facebook": {

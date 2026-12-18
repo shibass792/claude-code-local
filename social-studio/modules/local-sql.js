@@ -26,7 +26,7 @@ function sqliteAvailable() {
 }
 
 function runSql(dbPath, sql) {
-  const r = spawnSync('sqlite3', [dbPath], {
+  const r = spawnSync('sqlite3', ['-bail', dbPath], {
     input: `PRAGMA foreign_keys = ON;\n${sql}`,
     encoding: 'utf8',
     timeout: 15000,
@@ -71,7 +71,12 @@ function ensureLocalDatabase() {
 function exportDump() {
   const init = ensureLocalDatabase();
   if (init.mode !== 'sqlite') {
-    return { ...init, dumpPath: null };
+    return {
+      ...init,
+      ok: false,
+      dumpPath: null,
+      error: 'sqlite3 לא ב-PATH — קובץ dump לא נכתב (schema-only אינו ייצוא שהצליח)',
+    };
   }
   const dump = runSql(DB_PATH, '.dump');
   fs.writeFileSync(DUMP_PATH, dump, 'utf8');
@@ -155,12 +160,15 @@ function importJsonIntoSqlite() {
       historySkipped += 1;
       continue;
     }
+    const campaignIdSql = sqlQuote(campaignId);
+    const titleSql = sqlQuote(h.title || '');
+    const platformsSql = sqlQuote(JSON.stringify(h.platforms || []));
+    const dryRunVal = h.dryRun === false ? 0 : 1;
+    const urlsSql = sqlQuote(JSON.stringify(h.urls || {}));
+    const publishedAtSql = sqlQuote(h.publishedAt || '');
+    const serverJobIdSql = sqlQuote(h.serverJobId || '');
     stmts.push(
-      `INSERT INTO publish_history(campaign_id,title,platforms_json,dry_run,urls_json,published_at,server_job_id) VALUES (${sqlQuote(
-        campaignId
-      )},${sqlQuote(h.title || '')},${sqlQuote(JSON.stringify(h.platforms || []))},${h.dryRun === false ? 0 : 1},${sqlQuote(
-        JSON.stringify(h.urls || {})
-      )},${sqlQuote(h.publishedAt || '')},${sqlQuote(h.serverJobId || '')});`
+      `INSERT INTO publish_history(campaign_id,title,platforms_json,dry_run,urls_json,published_at,server_job_id) SELECT ${campaignIdSql},${titleSql},${platformsSql},${dryRunVal},${urlsSql},${publishedAtSql},${serverJobIdSql} WHERE NOT EXISTS (SELECT 1 FROM publish_history WHERE campaign_id = ${campaignIdSql} AND published_at = ${publishedAtSql} AND COALESCE(server_job_id, '') = ${serverJobIdSql} AND COALESCE(platforms_json, '') = ${platformsSql} AND dry_run = ${dryRunVal} AND COALESCE(urls_json, '') = ${urlsSql});`
     );
   }
   stmts.push('COMMIT;');
@@ -236,4 +244,5 @@ module.exports = {
   getLocalSqlStatus,
   sqliteAvailable,
   readJsonFile,
+  runSql,
 };
