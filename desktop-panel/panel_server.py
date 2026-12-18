@@ -22,6 +22,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 ICON = ROOT / "smart-router" / "oneai_icon.png"
 ROUTER = ROOT / "smart-router" / "router.py"
+THUMBS = Path(__file__).resolve().parent / "thumbs"
 HOST = "127.0.0.1"
 PORT = int(os.environ.get("PANEL_PORT", "8765"))
 
@@ -92,6 +93,7 @@ PAGE = r"""<!DOCTYPE html>
   }
   .k { color: var(--muted); font-size: 12px; }
   .v { font-size: 18px; margin-top: 4px; }
+  .why { color: var(--muted); font-size: 12px; margin-top: 6px; word-break: break-word; }
   .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-left: 6px; background: var(--warn); }
   .dot.on { background: var(--ok); }
   .dot.off { background: var(--bad); }
@@ -128,6 +130,7 @@ PAGE = r"""<!DOCTYPE html>
   </div>
   <div class="grow"></div>
   <div id="clock" class="k"></div>
+  <div id="checked" class="k"></div>
   <button type="button" id="refresh">רענון</button>
 </header>
 <main>
@@ -184,18 +187,25 @@ PAGE = r"""<!DOCTYPE html>
 <script>
 const DEMOS = %%DEMOS%%;
 function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-function card(label, value, state){
+function card(label, value, state, why){
   const cls = state === true ? 'on' : state === false ? 'off' : '';
-  return `<div class="card"><div class="k">${esc(label)} <span class="dot ${cls}"></span></div><div class="v">${esc(value)}</div></div>`;
+  const detail = why ? `<div class="why">${esc(why)}</div>` : '';
+  return `<div class="card"><div class="k">${esc(label)} <span class="dot ${cls}"></span></div><div class="v">${esc(value)}</div>${detail}</div>`;
+}
+function checkedLabel(iso){
+  const when = new Date(iso);
+  if (Number.isNaN(when.getTime())) return iso || '';
+  return when.toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem' }) + ' · נבדק';
 }
 function paint(data){
   const s = data.services;
   document.getElementById('status').innerHTML = [
-    card('ראוטר 4010', s.router.up ? 'פעיל' : 'כבוי', s.router.up),
-    card('MLX 4000', s.proxy.up ? 'פעיל' : 'כבוי', s.proxy.up),
-    card('Python', data.python, null),
-    card('mlx', data.mlx.installed ? data.mlx.version : 'לא מותקן', data.mlx.installed),
+    card('ראוטר 4010', s.router.up ? 'פעיל' : 'כבוי', s.router.up, s.router.body),
+    card('MLX 4000', s.proxy.up ? 'פעיל' : 'כבוי', s.proxy.up, s.proxy.body),
+    card('Python', data.python, null, data.platform),
+    card('mlx', data.mlx.installed ? data.mlx.version : 'לא מותקן', data.mlx.installed, data.mlx.detail),
   ].join('');
+  document.getElementById('checked').textContent = checkedLabel(data.checked_at);
   document.getElementById('routes').textContent = data.routes || 'אין פלט';
   document.getElementById('machine').textContent =
     data.machine + '\n' + data.platform + '\n' + (data.mlx.detail || '');
@@ -222,13 +232,22 @@ tick(); setInterval(tick, 1000); load();
 """
 
 
+def _short_reason(text: str) -> str:
+    message = text.strip()
+    if message.startswith("<urlopen error ") and message.endswith(">"):
+        message = message[len("<urlopen error ") : -1]
+    if message.startswith("[Errno 111] "):
+        message = message[len("[Errno 111] ") :]
+    return message
+
+
 def _http_ok(url: str, timeout: float = 1.5) -> tuple[bool, str]:
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
-            body = resp.read(400).decode("utf-8", "replace")
+            body = resp.read(400).decode("utf-8", "replace").strip()
             return True, body
     except Exception as exc:
-        return False, str(exc)
+        return False, _short_reason(str(exc))
 
 
 def _mlx_status() -> dict:
@@ -304,6 +323,16 @@ def _placeholder(video_id: str) -> bytes:
     return svg.encode("utf-8")
 
 
+def _disk_thumb(video_id: str) -> bytes | None:
+    path = THUMBS / f"{video_id}.jpg"
+    if not path.is_file():
+        return None
+    data = path.read_bytes()
+    if len(data) > 1000 and data[:2] == b"\xff\xd8":
+        return data
+    return None
+
+
 def youtube_thumb(video_id: str) -> tuple[bytes, str] | None:
     if video_id not in {item[0] for item in DEMOS}:
         return None
@@ -311,6 +340,12 @@ def youtube_thumb(video_id: str) -> tuple[bytes, str] | None:
         cached = _thumb_cache.get(video_id)
     if cached:
         return cached
+    stored = _disk_thumb(video_id)
+    if stored:
+        payload = (stored, "image/jpeg")
+        with _thumb_lock:
+            _thumb_cache[video_id] = payload
+        return payload
     hosts = (
         "https://i.ytimg.com/vi/{vid}/{quality}",
         "https://img.youtube.com/vi/{vid}/{quality}",
@@ -323,6 +358,8 @@ def youtube_thumb(video_id: str) -> tuple[bytes, str] | None:
                 with urllib.request.urlopen(request, timeout=8) as resp:
                     data = resp.read()
                 if len(data) > 1000 and data[:2] == b"\xff\xd8":
+                    THUMBS.mkdir(parents=True, exist_ok=True)
+                    (THUMBS / f"{video_id}.jpg").write_bytes(data)
                     payload = (data, "image/jpeg")
                     with _thumb_lock:
                         _thumb_cache[video_id] = payload
@@ -373,7 +410,99 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, b"not found", "text/plain; charset=utf-8")
 
 
+def _desktop_dir() -> Path:
+    home = Path.home()
+    if sys.platform == "win32":
+        for candidate in (
+            home / "Desktop",
+            home / "OneDrive" / "Desktop",
+            home / "OneDrive - Personal" / "Desktop",
+        ):
+            if candidate.is_dir():
+                return candidate
+        return home / "Desktop"
+    if sys.platform == "darwin":
+        return home / "Desktop"
+    xdg = os.environ.get("XDG_DESKTOP_DIR", "").strip()
+    if xdg and xdg != str(home):
+        return Path(xdg)
+    return home / "Desktop"
+
+
+def _mac_launcher(root: str) -> str:
+    return f"""#!/bin/bash
+# פאנל Claude Local — שולחן העבודה
+ROOT={json.dumps(root)}
+PORT="${{PANEL_PORT:-8765}}"
+URL="http://127.0.0.1:${{PORT}}/"
+LOG="${{TMPDIR:-/tmp}}/claude-local-panel.log"
+if ! curl -sf --max-time 1 "$URL" >/dev/null 2>&1; then
+  nohup python3 "$ROOT/desktop-panel/panel_server.py" >>"$LOG" 2>&1 &
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    curl -sf --max-time 1 "$URL" >/dev/null 2>&1 && break
+    sleep 0.3
+  done
+fi
+open "$URL"
+"""
+
+
+def _win_launcher(root: str) -> str:
+    escaped = root.replace("%", "%%")
+    return f"""@echo off
+set "ROOT={escaped}"
+set "URL=http://127.0.0.1:8765/"
+python -c "import urllib.request; urllib.request.urlopen('%URL%', timeout=1)" 1>nul 2>nul
+if errorlevel 1 start "Claude Local Panel" /min python "%ROOT%\\desktop-panel\\panel_server.py"
+ping -n 2 127.0.0.1 >nul
+start "" "%URL%"
+"""
+
+
+def _linux_desktop(root: str) -> str:
+    icon = str(ICON)
+    opener = str(Path(root) / "desktop-panel" / "open-panel.sh")
+    return f"""[Desktop Entry]
+Version=1.0
+Type=Application
+Name=פאנל Claude Local
+Comment=סטטוס, מידע ותמונות של Claude Code Local
+Exec={opener}
+Icon={icon}
+Terminal=false
+Categories=Utility;
+StartupNotify=true
+"""
+
+
+def install_desktop_shortcut() -> Path:
+    """Put the panel icon on this machine's real Desktop folder."""
+    desktop = _desktop_dir()
+    desktop.mkdir(parents=True, exist_ok=True)
+    root = str(ROOT)
+    if sys.platform == "darwin":
+        path = desktop / "פאנל Claude Local.command"
+        path.write_text(_mac_launcher(root), encoding="utf-8")
+        path.chmod(0o755)
+        return path
+    if sys.platform == "win32":
+        path = desktop / "פאנל Claude Local.bat"
+        path.write_text(_win_launcher(root), encoding="utf-8")
+        return path
+    path = desktop / "claude-local-panel.desktop"
+    path.write_text(_linux_desktop(root), encoding="utf-8")
+    path.chmod(0o755)
+    apps = Path.home() / ".local" / "share" / "applications"
+    apps.mkdir(parents=True, exist_ok=True)
+    (apps / "claude-local-panel.desktop").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    return path
+
+
 def main() -> None:
+    if "--install-desktop" in sys.argv:
+        print(install_desktop_shortcut(), flush=True)
+        return
+    install_desktop_shortcut()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"desktop panel http://{HOST}:{PORT}", flush=True)
     try:
