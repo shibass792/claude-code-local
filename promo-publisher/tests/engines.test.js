@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -187,6 +188,57 @@ test('HTTP engines API health, render, log, scan, and stream', async () => {
     assert.ok(desktop.services.some((service) => service.id === 'social-studio-api'));
     assert.equal(desktop.titleHe, 'שולחן העבודה של שיבאס');
   } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('inbox processFile renders dropped wav into approval queue and gallery', async () => {
+  const inboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shibass-inbox-'));
+  const wavPath = path.join(inboxDir, 'dropped_track.wav');
+  makeTestWav(wavPath);
+
+  const result = await engines.inbox.processFile(wavPath, { force: true, skipStable: true });
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.action, 'render');
+  assert.ok(result.videoPath.endsWith('.mp4'));
+
+  const pending = approval.getPendingQueue();
+  assert.ok(pending.some((item) => item.id === result.campaignId));
+
+  const gallery = engines.gallery.getIndexOrEmpty();
+  assert.ok(gallery.items.some((item) => item.kind === 'video'));
+
+  const pngPath = path.join(inboxDir, 'cover.png');
+  const png = spawnSync(
+    'ffmpeg',
+    ['-y', '-f', 'lavfi', '-i', 'color=c=0x10b981:s=320x320:d=1', '-frames:v', '1', pngPath],
+    { encoding: 'utf-8' },
+  );
+  assert.equal(png.status, 0, png.stderr);
+  const imageResult = await engines.inbox.processFile(pngPath, { force: true, skipStable: true });
+  assert.equal(imageResult.ok, true, imageResult.message);
+  assert.equal(imageResult.action, 'gallery');
+  const galleryAfter = engines.gallery.getIndexOrEmpty();
+  assert.ok(galleryAfter.items.some((item) => item.name === 'cover.png'));
+});
+
+test('inbox HTTP start/status does not mass-render on empty watch', async () => {
+  const inboxDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shibass-inbox-http-'));
+  const { server, address } = await startApiServer({ port: 0, host: '127.0.0.1' });
+  try {
+    const startRes = await fetch(`${address}/api/inbox/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roots: [inboxDir], pollMs: 250 }),
+    });
+    const started = await startRes.json();
+    assert.equal(started.running, true);
+    const statusRes = await fetch(`${address}/api/inbox`);
+    const status = await statusRes.json();
+    assert.equal(status.running, true);
+    await fetch(`${address}/api/inbox/stop`, { method: 'POST' });
+  } finally {
+    engines.inbox.stopWatcher();
     await new Promise((resolve) => server.close(resolve));
   }
 });

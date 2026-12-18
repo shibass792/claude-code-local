@@ -244,6 +244,31 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (route === 'GET /api/inbox') {
+    sendJson(res, 200, engines.inbox.getStatus());
+    return;
+  }
+
+  if (route === 'POST /api/inbox/start') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    sendJson(res, 200, engines.inbox.startWatcher(body));
+    return;
+  }
+
+  if (route === 'POST /api/inbox/stop') {
+    sendJson(res, 200, engines.inbox.stopWatcher());
+    return;
+  }
+
+  if (route === 'POST /api/inbox/ingest') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    sendJson(res, 200, {
+      results: await engines.inbox.ingestNewFiles(body.roots),
+      status: engines.inbox.getStatus(),
+    });
+    return;
+  }
+
   if (route === 'GET /api/approval/pending') {
     sendJson(res, 200, approvalEngine.getPendingQueue());
     return;

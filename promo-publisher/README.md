@@ -11,6 +11,7 @@
 - **Instagram Graph בלבד** — אין InstaPy/Selenium; סטטוס חי ל-graph.facebook.com
 - **מנהרת HTTPS זמנית** — Cloudflare Tunnel / שרת מקומי לסרטונים
 - **פאנל שולחן עבודה** — מסך ראשי עם KPIs, גלריית תמונות/פוסטרים מ-FFmpeg, מפת פורטים חיה, לוג וספרייה
+- **תיבת אולפן** — watcher על `SHIBASS_SOCIAL_INBOX` / `GALLERY_ROOTS`: WAV/MP3 → רינדור 9:16 + תור אישור; JPG/PNG/MP4 → גלריה ופוסטר בלי סריקה ידנית
 - **Dark UI** — ממשק RTL בעברית
 
 ## דרישות

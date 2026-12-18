@@ -2,17 +2,21 @@ require('dotenv').config({ path: require('path').join(__dirname, '../config/.env
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { createTemporaryPublicUrl } = require('./tunnel');
 const metaPublisher = require('./publishers/meta');
 const tiktokPublisher = require('./publishers/tiktok');
 const instagramEngine = require('./engines/instagram-engine');
 const { appendLog } = require('./engines/creation-log');
 const {
+  ROOT,
+  OUTPUT_DIR,
   PENDING_DB,
   PUBLISH_RESULTS,
   readJson,
   writeJson,
   resolveFromRoot,
+  ensureDir,
 } = require('./store');
 
 function buildCaption(campaign) {
@@ -110,6 +114,56 @@ function enqueueRenderedCampaign(render) {
     engine: 'approval',
     event: 'enqueue',
     message: `Queued ${campaign.id} from render ${render.relativePath}`,
+    data: { campaignId: campaign.id, videoPath: campaign.videoPath },
+  });
+  return campaign;
+}
+
+function enqueueVideoFile(sourcePath) {
+  if (!sourcePath || !fs.existsSync(sourcePath)) {
+    return null;
+  }
+
+  const abs = path.resolve(sourcePath);
+  const ext = path.extname(abs);
+  const title = path.basename(abs, ext);
+  const underRoot = abs.startsWith(path.resolve(ROOT) + path.sep) || abs === path.resolve(ROOT);
+  let relativePath;
+
+  if (underRoot) {
+    relativePath = path.relative(ROOT, abs).replace(/\\/g, '/');
+  } else {
+    const destDir = path.join(OUTPUT_DIR, 'inbox-imports');
+    ensureDir(destDir);
+    const dest = path.join(destDir, path.basename(abs));
+    fs.copyFileSync(abs, dest);
+    relativePath = path.relative(ROOT, dest).replace(/\\/g, '/');
+  }
+
+  const id = `camp_${crypto.createHash('sha1').update(abs).digest('hex').slice(0, 12)}`;
+  const campaign = {
+    id,
+    title,
+    sourcePath: abs,
+    videoPath: relativePath,
+    duration: null,
+    format: 'Reels / TikTok (9:16)',
+    templateId: null,
+    watched: false,
+    captionHe: title,
+    captionEn: title,
+    hashtags: '#Psytrance #ShiBass #ElectronicMusic',
+    platforms: ['instagram', 'tiktok', 'facebook'],
+    importedAt: new Date().toISOString(),
+  };
+
+  const queue = getPendingQueue().filter((item) => item.id !== campaign.id && item.videoPath !== campaign.videoPath);
+  queue.unshift(campaign);
+  savePendingQueue(queue);
+  appendLog({
+    engine: 'approval',
+    event: 'enqueue',
+    message: `Queued imported video ${campaign.videoPath}`,
     data: { campaignId: campaign.id, videoPath: campaign.videoPath },
   });
   return campaign;
@@ -223,4 +277,5 @@ module.exports = {
   getPublishHistory,
   getConnectionHealth,
   enqueueRenderedCampaign,
+  enqueueVideoFile,
 };

@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('api', {
   getDesktop: (probe) => ipcRenderer.invoke('engines:desktop', probe),
   getGallery: () => ipcRenderer.invoke('engines:gallery'),
   scanGallery: (roots) => ipcRenderer.invoke('engines:gallery-scan', roots),
+  getInbox: () => ipcRenderer.invoke('engines:inbox'),
   pathForDroppedFile: (file) => {
     const filePath = webUtils?.getPathForFile ? webUtils.getPathForFile(file) : file.path;
     return ipcRenderer.invoke('media:path-for-file', filePath);

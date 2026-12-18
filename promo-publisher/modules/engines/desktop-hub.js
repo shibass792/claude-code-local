@@ -10,6 +10,7 @@ const player = require('./universal-player');
 const instagram = require('./instagram-engine');
 const renderer = require('./video-renderer');
 const reelhook = require('./reelhook');
+const inbox = require('./inbox-watcher');
 
 const PORTS_FILE = path.join(ROOT, '..', 'scripts', 'config', 'shibass-ports.json');
 const REGISTRY_FILE = path.join(ROOT, '..', 'scripts', 'config', 'shibass-service-registry.json');
@@ -207,6 +208,7 @@ async function getDesktopSnapshot({ probe = true } = {}) {
       ffmpeg: Boolean(enginesStatus.ffmpeg?.ok),
       instagram: Boolean(enginesStatus.instagram?.ok),
       ollama: Boolean(enginesStatus.ollama?.ok),
+      inboxWatching: Boolean(inbox.getStatus().running),
     },
     engines: enginesStatus,
     pending,
@@ -222,12 +224,14 @@ async function getDesktopSnapshot({ probe = true } = {}) {
       tracks: (playerIndex.tracks ?? []).slice(0, 12),
     },
     log: creationLog.readLog(12),
+    inbox: inbox.getStatus(),
     services,
     watchlist,
     paths: {
       media: path.join(ROOT, 'media'),
       renders: path.join(ROOT, 'output', 'renders'),
       thumbs: path.join(ROOT, 'output', 'thumbs'),
+      inbox: inbox.getStatus().roots,
     },
   };
 }

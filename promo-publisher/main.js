@@ -7,6 +7,7 @@ const radar = require('./modules/radar');
 const approvalEngine = require('./modules/approval-publisher');
 const engines = require('./modules/engines');
 const { startApiServer } = require('./api-server');
+const inbox = require('./modules/engines/inbox-watcher');
 const { resolveFromRoot } = require('./modules/store');
 
 function configureElectronStorage() {
@@ -81,6 +82,9 @@ app.whenReady().then(async () => {
     console.log(`[engines-api] ${api.address}`);
   } catch (error) {
     console.error('[engines-api] already running or failed:', error.message);
+  }
+  if (process.env.INBOX_WATCH !== '0') {
+    inbox.startWatcher();
   }
 
   createWindow();
@@ -172,6 +176,7 @@ ipcMain.handle('engines:desktop', async (_event, probe) =>
 );
 ipcMain.handle('engines:gallery', async () => engines.gallery.getIndexOrEmpty());
 ipcMain.handle('engines:gallery-scan', async (_event, roots) => engines.gallery.scanGallery(roots));
+ipcMain.handle('engines:inbox', async () => engines.inbox.getStatus());
 ipcMain.handle('media:path-for-file', async (_event, filePath) => {
   if (!filePath || !fs.existsSync(filePath)) {
     return { exists: false, path: null };

@@ -3,6 +3,7 @@ require('dotenv').config({ path: require('path').join(__dirname, 'config/.env') 
 const http = require('http');
 const { handleRequest } = require('./modules/api-router');
 const { appendLog } = require('./modules/engines/creation-log');
+const inbox = require('./modules/engines/inbox-watcher');
 
 const PORT = Number(process.env.ENGINES_API_PORT ?? 4051);
 const HOST = process.env.ENGINES_API_HOST ?? '127.0.0.1';
@@ -32,9 +33,17 @@ function startApiServer(options = {}) {
   });
 }
 
+function maybeStartInboxWatcher() {
+  if (process.env.INBOX_WATCH === '0') {
+    return;
+  }
+  inbox.startWatcher();
+}
+
 if (require.main === module) {
   startApiServer()
     .then(({ address }) => {
+      maybeStartInboxWatcher();
       console.log(`[engines-api] ${address}`);
     })
     .catch((error) => {

@@ -64,6 +64,7 @@ const httpApi = {
   getGallery: () => httpJson('/api/gallery'),
   scanGallery: (roots) =>
     httpJson('/api/gallery/scan', { method: 'POST', body: JSON.stringify({ roots }) }),
+  getInbox: () => httpJson('/api/inbox'),
 };
 
 function client() {
@@ -184,6 +185,7 @@ function renderEnginePills(snapshot) {
     { label: 'Instagram Graph', ok: engines.instagram?.ok },
     { label: 'Ollama', ok: engines.ollama?.ok },
     { label: 'נגן', ok: Boolean(engines.player?.indexed) },
+    { label: 'תיבת אולפן', ok: Boolean(snapshot.inbox?.running) },
   ];
   document.getElementById('engine-pills').innerHTML = pills
     .map(
@@ -279,11 +281,15 @@ function renderDesktopTracks(player) {
   list.innerHTML = tracks.map((track) => `<li>${track.name}</li>`).join('');
 }
 
-async function loadDesktopHub() {
+async function loadDesktopHub(options = {}) {
   const stamp = document.getElementById('desktop-stamp');
-  stamp.textContent = 'טוען מידע ותמונות...';
+  if (!options.quiet) {
+    stamp.textContent = 'טוען מידע ותמונות...';
+  }
   try {
-    await client().scanGallery().catch(() => null);
+    if (options.scan !== false) {
+      await client().scanGallery().catch(() => null);
+    }
     const snapshot = await client().getDesktop(true);
     renderKpis(snapshot.summary);
     renderEnginePills(snapshot);
@@ -293,10 +299,20 @@ async function loadDesktopHub() {
     renderDesktopTracks(snapshot.player);
     document.getElementById('desktop-log').textContent = formatLogEntries(snapshot.log);
     const generated = new Date(snapshot.generatedAt);
-    stamp.textContent = `עודכן ${generated.toLocaleString('he-IL')} · ${snapshot.summary.images} תמונות · ${snapshot.summary.videos} סרטונים`;
+    const inbox = snapshot.inbox;
+    const inboxLabel = inbox?.running
+      ? `תיבת אולפן חיה (${inbox.roots?.length ?? 0})`
+      : 'תיבת אולפן כבויה';
+    stamp.textContent = `עודכן ${generated.toLocaleString('he-IL')} · ${snapshot.summary.images} תמונות · ${snapshot.summary.videos} סרטונים · ${inboxLabel}`;
+    const statusLabel = document.getElementById('system-status-label');
+    if (statusLabel) {
+      statusLabel.textContent = inbox?.running ? `צופה בתיקיות האולפן · ${inbox.lastEvent?.message ?? 'מוכן'}` : 'מנוע מקומי מוכן';
+    }
   } catch (error) {
     stamp.textContent = error.message;
-    showToast(error.message);
+    if (!options.quiet) {
+      showToast(error.message);
+    }
   }
 }
 
@@ -820,4 +836,10 @@ window.addEventListener('DOMContentLoaded', async () => {
   await loadApprovalQueue();
   await refreshCreationLog();
   await loadPlayerIndex();
+  setInterval(() => {
+    const active = document.querySelector('.tab-content.active');
+    if (active?.id === 'desktop-tab') {
+      loadDesktopHub({ scan: false, quiet: true }).catch(() => {});
+    }
+  }, 8000);
 });
