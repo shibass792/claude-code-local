@@ -9,6 +9,7 @@ const { renderVerticalReel, probeFfmpeg } = require('./engines/ffmpeg-render');
 const { probeInstagram } = require('./engines/instagram-graph');
 const { scanLibrary, getLibrary, getLibraryItem } = require('./engines/library-index');
 const { buildGallery, ensureVideoThumb, getThumbFile, ensureDefaultCovers } = require('./engines/gallery');
+const { enrichQueueWithFilmstrips, getFilmstripFramePath, filmstripForCampaign } = require('./engines/filmstrip');
 const { getDeskSnapshot } = require('./desk-panel');
 const radar = require('./radar');
 const approval = require('./approval-publisher');
@@ -172,7 +173,25 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/pending') {
-    sendJson(res, 200, approval.getPendingQueue());
+    sendJson(res, 200, await enrichQueueWithFilmstrips(approval.getPendingQueue()));
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/api/filmstrip/')) {
+    const parts = url.pathname.split('/').filter(Boolean);
+    const campaignId = decodeURIComponent(parts[2] ?? '');
+    if (parts[3] === 'frame') {
+      const filePath = getFilmstripFramePath(campaignId, parts[4]);
+      if (!filePath) {
+        sendJson(res, 404, { error: 'Filmstrip frame not found' });
+        return;
+      }
+      streamFile(res, filePath, `frame-${parts[4]}.jpg`);
+      return;
+    }
+    const queue = approval.getPendingQueue();
+    const campaign = queue.find((item) => item.id === campaignId) ?? { id: campaignId, videoPath: url.searchParams.get('video') };
+    sendJson(res, 200, await filmstripForCampaign(campaign));
     return;
   }
 

@@ -4,7 +4,7 @@
 
 ## תכונות
 
-- **שער אישור (Human-in-the-Loop)** — כפתור הפרסום נעול עד צפייה בסרטון
+- **שער אישור (Human-in-the-Loop)** — כפתור הפרסום נעול עד צפייה בסרטון; פס תמונות מהריל לקפיצה בזמן לפני Play
 - **רדאר אמנים** — זיהוי Viral Outliers (≥2.5x ממוצע צפיות)
 - **פרסום רב-ערוצי** — Instagram Graph API רשמי + TikTok Content Posting API (בלי InstaPy / Selenium)
 - **רינדור 9:16 חי** — FFmpeg (1080×1920) + כתוביות SRT

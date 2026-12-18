@@ -167,6 +167,45 @@ body {
   align-items: center;
 }
 
+.filmstrip {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  overflow-x: auto;
+  padding: 8px 0 4px;
+}
+
+.filmstrip-frame {
+  flex: 0 0 72px;
+  border: 2px solid var(--border);
+  background: #0a0c10;
+  border-radius: 8px;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.filmstrip-frame img {
+  width: 72px;
+  height: 128px;
+  object-fit: cover;
+  object-position: center 30%;
+  display: block;
+  border-radius: 6px 6px 0 0;
+  background: #111;
+}
+
+.filmstrip-frame span {
+  display: block;
+  font-size: 0.68rem;
+  padding: 4px 0;
+}
+
+.filmstrip-frame.active {
+  border-color: var(--primary);
+  color: #fff;
+}
+
 .video-wrapper {
   position: relative;
   width: 100%;

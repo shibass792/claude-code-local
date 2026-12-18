@@ -7,6 +7,7 @@ const http = require('http');
 const { parseHooksFromText, buildPrompt } = require('../modules/engines/ollama-hooks');
 const { quoteDrawtext, probeFfmpeg, renderVerticalReel } = require('../modules/engines/ffmpeg-render');
 const { classify, fileId, scanLibrary } = require('../modules/engines/library-index');
+const { extractFilmstrip, sampleTimes, formatClock, filmstripForCampaign } = require('../modules/engines/filmstrip');
 const { ensureDefaultCovers, writeGradientBmp, buildGallery } = require('../modules/engines/gallery');
 const { getDeskSnapshot, bytesLabel } = require('../modules/desk-panel');
 const { appendLog, getFormattedLog, clearLog, readLog } = require('../modules/creation-log');
@@ -184,6 +185,17 @@ test('desk and gallery HTTP routes return live panel data', async () => {
   assert.match(image.type, /image\//);
 });
 
+test('filmstrip samples clocks and returns empty strip without video', async () => {
+  assert.equal(formatClock(75), '01:15');
+  assert.equal(sampleTimes(8, 8).length, 8);
+  const missing = await filmstripForCampaign({
+    id: 'no_strip',
+    videoPath: 'output/does-not-exist.mp4',
+  });
+  assert.equal(missing.live, false);
+  assert.equal(missing.frames.length, 0);
+});
+
 test('ffmpeg render writes a real 9:16 mp4 when ffmpeg exists', async (t) => {
   const probe = await probeFfmpeg();
   if (!probe.live) {
@@ -201,4 +213,39 @@ test('ffmpeg render writes a real 9:16 mp4 when ffmpeg exists', async (t) => {
   assert.equal(rendered.live, true);
   assert.ok(fs.existsSync(rendered.outputPath));
   assert.ok(fs.statSync(rendered.outputPath).size > 1024);
+
+  const strip = await extractFilmstrip({
+    campaignId: 'filmstrip_fixture',
+    videoPath: rendered.outputPath,
+    frameCount: 4,
+  });
+  assert.equal(strip.live, true);
+  assert.equal(strip.frames.length, 4);
+  strip.frames.forEach((frame) => {
+    assert.match(frame.url, /\/api\/filmstrip\/filmstrip_fixture\/frame\//);
+    assert.ok(Number.isFinite(frame.seconds));
+  });
+
+  const server = createStudioApiServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const frameRes = await new Promise((resolve, reject) => {
+    http
+      .get(`http://127.0.0.1:${port}${strip.frames[0].url}`, (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode,
+            type: res.headers['content-type'],
+            bytes: Buffer.concat(chunks).length,
+          }),
+        );
+      })
+      .on('error', reject);
+  });
+  server.close();
+  assert.equal(frameRes.status, 200);
+  assert.match(frameRes.type, /image\//);
+  assert.ok(frameRes.bytes > 32);
 });

@@ -223,6 +223,57 @@ function updatePublishButtonState() {
     : '▶ לחץ Play כדי לאפשר פרסום';
 }
 
+function renderFilmstrip(campaign) {
+  const root = document.getElementById('filmstrip');
+  const hint = document.getElementById('filmstrip-hint');
+  root.innerHTML = '';
+  const frames = campaign?.filmstrip?.frames ?? [];
+  if (!frames.length) {
+    hint.textContent = campaign?.filmstrip?.error
+      ? `אין פס תמונות — ${campaign.filmstrip.error}`
+      : 'אין פס תמונות לריל הזה';
+    return;
+  }
+  hint.textContent = `פס תמונות (${frames.length} פריימים) — לחץ כדי לקפוץ לזמן, ואז Play לאישור`;
+  frames.forEach((frame) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'filmstrip-frame';
+    button.dataset.seconds = String(frame.seconds);
+    button.setAttribute('role', 'listitem');
+    button.innerHTML = `<img src="${frame.url}" alt="פריים ${frame.clock}"><span>${frame.clock}</span>`;
+    button.addEventListener('click', () => seekToFilmstrip(frame.seconds));
+    root.appendChild(button);
+  });
+}
+
+function highlightFilmstrip(seconds) {
+  const buttons = document.querySelectorAll('.filmstrip-frame');
+  if (!buttons.length) {
+    return;
+  }
+  let closest = null;
+  let best = Infinity;
+  buttons.forEach((button) => {
+    const t = Number(button.dataset.seconds);
+    const delta = Math.abs(t - seconds);
+    if (delta < best) {
+      best = delta;
+      closest = button;
+    }
+  });
+  buttons.forEach((button) => button.classList.toggle('active', button === closest));
+}
+
+function seekToFilmstrip(seconds) {
+  if (!player.src) {
+    showToast('אין קובץ וידאו לדילוג');
+    return;
+  }
+  player.currentTime = Number(seconds) || 0;
+  highlightFilmstrip(player.currentTime);
+}
+
 async function loadApprovalQueue() {
   const queue = await api.getPendingApproval();
   const empty = document.getElementById('approval-empty');
@@ -233,6 +284,7 @@ async function loadApprovalQueue() {
     hasWatchedCurrent = false;
     empty.classList.remove('hidden');
     workspace.classList.add('hidden');
+    renderFilmstrip(null);
     updatePublishButtonState();
     return;
   }
@@ -262,6 +314,7 @@ async function loadApprovalQueue() {
     placeholder.classList.remove('hidden');
   }
 
+  renderFilmstrip(currentCampaign);
   updatePublishButtonState();
 }
 
@@ -454,6 +507,7 @@ function setupPlayerWatchGate() {
     await api.markWatched(currentCampaign.id);
     updatePublishButtonState();
   });
+  player.addEventListener('timeupdate', () => highlightFilmstrip(player.currentTime));
 }
 
 function setupNavigation() {

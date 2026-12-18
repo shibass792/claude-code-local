@@ -12,6 +12,7 @@ const { generateViralHooks } = require('./modules/engines/ollama-hooks');
 const { renderVerticalReel } = require('./modules/engines/ffmpeg-render');
 const { scanLibrary, getLibrary } = require('./modules/engines/library-index');
 const { buildGallery, ensureDefaultCovers } = require('./modules/engines/gallery');
+const { enrichQueueWithFilmstrips } = require('./modules/engines/filmstrip');
 const { getDeskSnapshot } = require('./modules/desk-panel');
 
 function configureElectronStorage() {
@@ -115,7 +116,9 @@ ipcMain.handle('radar:get-template', async (_event, templateId) =>
   radar.getTemplateById(templateId),
 );
 
-ipcMain.handle('approval:get-pending', async () => approvalEngine.getPendingQueue());
+ipcMain.handle('approval:get-pending', async () =>
+  enrichQueueWithFilmstrips(approvalEngine.getPendingQueue()),
+);
 
 ipcMain.handle('approval:reject', async (_event, campaignId) =>
   approvalEngine.rejectCampaign(campaignId),
