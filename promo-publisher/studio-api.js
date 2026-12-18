@@ -169,6 +169,7 @@ function sendJson(res, status, payload, req) {
     'Content-Type': 'application/json; charset=utf-8',
     ...corsHeadersFor(req),
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
   });
   res.end(body);
 }
@@ -464,7 +465,7 @@ async function handle(req, res) {
       return;
     }
 
-    sendJson(res, 404, { ok: false, mock: false, error: `Unknown route ${method} ${pathname}` }, req);
+    sendJson(res, 404, { ok: false, mock: false, error: 'Unknown route' }, req);
   } catch (error) {
     sendJson(res, 500, { ok: false, mock: false, error: error.message }, req);
   }
