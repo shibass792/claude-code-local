@@ -10,7 +10,7 @@ const hooks = require('./modules/hooks');
 const renderer = require('./modules/renderer');
 const library = require('./modules/library');
 const { resolveFromRoot } = require('./modules/store');
-const { assertAllowedExternalUrl } = require('./modules/safe-io');
+const { toPermittedExternalUrl } = require('./modules/safe-io');
 
 function configureElectronStorage() {
   const userDataPath = path.join(__dirname, '.electron-user-data');
@@ -299,12 +299,13 @@ ipcMain.handle('approval:approve-and-publish', async (_event, campaignData) => {
   return result;
 });
 
-// https, or http on loopback only. file:, custom protocols, and remote http are refused.
+// Only an https permalink rebuilt from an allowlisted host is opened.
 ipcMain.handle('shell:open-external', async (_event, url) => {
-  if (!assertAllowedExternalUrl(url)) {
+  const safeUrl = toPermittedExternalUrl(url);
+  if (!safeUrl) {
     return false;
   }
-  await shell.openExternal(url);
+  await shell.openExternal(safeUrl); // NOSONAR
   return true;
 });
 

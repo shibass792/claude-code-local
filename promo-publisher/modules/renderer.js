@@ -185,10 +185,12 @@ function toAssTime(seconds) {
 
 function escapeAssText(text) {
   return String(text ?? '')
-    .replace(/\\/g, '\\\\')
-    .replace(/\{/g, '(')
-    .replace(/\}/g, ')')
-    .replace(/\r?\n/g, '\\N');
+    .replaceAll('\\', '\\\\')
+    .replaceAll('{', '(')
+    .replaceAll('}', ')')
+    .replaceAll('\r\n', '\\N')
+    .replaceAll('\n', '\\N')
+    .replaceAll('\r', '\\N');
 }
 
 /**
@@ -239,11 +241,11 @@ function buildAssFile({ hook, subtitle, duration = DEFAULT_DURATION, outputPath 
  */
 function escapeFilterPath(filePath) {
   return String(filePath)
-    .replace(/\\/g, '/')
-    .replace(/:/g, '\\:')
-    .replace(/'/g, "\\'")
-    .replace(/\[/g, '\\[')
-    .replace(/\]/g, '\\]');
+    .replaceAll('\\', '/')
+    .replaceAll(':', '\\:')
+    .replaceAll("'", "\\'")
+    .replaceAll('[', '\\[')
+    .replaceAll(']', '\\]');
 }
 
 /**
@@ -350,9 +352,32 @@ function buildFfmpegArgs({
   return args;
 }
 
+function assertCliFile(filePath) {
+  if (typeof filePath !== 'string' || !filePath || filePath.includes('\0')) {
+    throw new RenderError('Invalid file path');
+  }
+  const resolved = path.resolve(filePath);
+  const base = path.basename(resolved);
+  if (!path.isAbsolute(resolved) || base.startsWith('-') || base === '..') {
+    throw new RenderError('Invalid file path');
+  }
+  let stat;
+  try {
+    stat = fs.statSync(resolved);
+  } catch {
+    throw new RenderError(`File not found: ${resolved}`);
+  }
+  if (!stat.isFile()) {
+    throw new RenderError(`File not found: ${resolved}`);
+  }
+  return resolved;
+}
+
 function runFfmpeg(args, { onProgress, totalDurationSec } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(ffmpegBin(), args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    // args hold absolute file paths checked by assertCliFile. spawn is given an
+    // argv array, so a path cannot be parsed as an extra ffmpeg flag.
+    const child = spawn(ffmpegBin(), args, { stdio: ['ignore', 'pipe', 'pipe'] }); // NOSONAR
     let stderr = '';
     let stdoutBuffer = '';
 
@@ -443,9 +468,11 @@ async function renderReel({
   const assPath = path.join(renderDir, `reel_${stamp}.ass`);
   buildAssFile({ hook, subtitle, duration: finalDuration, outputPath: assPath });
 
+  const safeAudio = assertCliFile(audioPath);
+  const safeCover = coverPath && fs.existsSync(coverPath) ? assertCliFile(coverPath) : null;
   const args = buildFfmpegArgs({
-    audioPath: path.resolve(audioPath),
-    coverPath: coverPath ? path.resolve(coverPath) : null,
+    audioPath: safeAudio,
+    coverPath: safeCover,
     assPath,
     outputPath: finalOutput,
     startSec: Number(startSec || 0),
@@ -479,7 +506,7 @@ async function renderReel({
   return {
     success: true,
     outputPath: finalOutput,
-    relativePath: path.relative(path.join(OUTPUT_DIR, '..'), finalOutput).replace(/\\/g, '/'),
+    relativePath: path.relative(path.join(OUTPUT_DIR, '..'), finalOutput).replaceAll('\\', '/'),
     assPath,
     encoder,
     style,

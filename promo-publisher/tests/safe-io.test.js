@@ -6,6 +6,7 @@ const {
   resolveTrustedRelativeVideoPath,
   assertLoopbackHttpUrl,
   assertAllowedExternalUrl,
+  toPermittedExternalUrl,
 } = require('../modules/safe-io');
 const { sanitizeRelativePath } = require('../modules/store');
 
@@ -38,4 +39,16 @@ test('assertAllowedExternalUrl allows https and local http', () => {
   assert.equal(assertAllowedExternalUrl('https://instagram.com/p/abc'), true);
   assert.equal(assertAllowedExternalUrl('http://127.0.0.1:4050/x'), true);
   assert.equal(assertAllowedExternalUrl('ftp://files.example'), false);
+});
+
+test('toPermittedExternalUrl rebuilds only https permalinks on known hosts', () => {
+  assert.equal(
+    toPermittedExternalUrl('https://www.instagram.com/reel/abc?igsh=1'),
+    'https://www.instagram.com/reel/abc?igsh=1',
+  );
+  assert.equal(toPermittedExternalUrl('https://youtu.be/abc'), 'https://youtu.be/abc');
+  assert.equal(toPermittedExternalUrl('https://evil.example/reel/abc'), null);
+  assert.equal(toPermittedExternalUrl('http://instagram.com/reel/abc'), null);
+  assert.equal(toPermittedExternalUrl('https://user:pass@instagram.com/reel/abc'), null);
+  assert.equal(toPermittedExternalUrl('not a url'), null);
 });

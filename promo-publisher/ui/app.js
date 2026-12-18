@@ -54,11 +54,11 @@ function switchTab(tabId) {
   document.getElementById(tabId).classList.add('active');
   document.querySelector(`[data-tab="${tabId}"]`)?.classList.add('active');
 
-  if (tabId === 'radar-tab') loadRadarData();
-  if (tabId === 'approval-tab') loadApprovalQueue();
-  if (tabId === 'history-tab') loadHistory();
-  if (tabId === 'connections-tab') loadConnections();
-  if (tabId === 'library-tab') loadLibraryStatus();
+  if (tabId === 'radar-tab') void loadRadarData();
+  if (tabId === 'approval-tab') void loadApprovalQueue();
+  if (tabId === 'history-tab') void loadHistory();
+  if (tabId === 'connections-tab') void loadConnections();
+  if (tabId === 'library-tab') void loadLibraryStatus();
 }
 
 function updatePublishButtonState() {
@@ -430,7 +430,7 @@ async function runLibrarySearch() {
     const button = row.querySelector('button');
     if (button) {
       button.addEventListener('click', () => {
-        selectAudio(track.path);
+        void selectAudio(track.path);
         switchTab('create-tab');
       });
     }

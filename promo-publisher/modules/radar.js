@@ -142,20 +142,34 @@ function buildAuthArgs() {
  * this issue on https://github.com/..." boilerplate. Keep the part that tells
  * the operator what to do and drop the rest, so the UI can show it inline.
  */
+function cutAtMarker(text, marker) {
+  const at = text.toLowerCase().indexOf(marker);
+  return at === -1 ? text : text.slice(0, at);
+}
+
+function trimTrailingSeparators(text) {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === ';')) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
+
 function summarizeSourceError(raw) {
   let text = String(raw ?? '')
-    .replace(/\r/g, '')
+    .replaceAll('\r', '')
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
     .join(' ');
 
-  text = text
-    .replace(/;?\s*please report this issue.*$/i, '')
-    .replace(/\s*Confirm you are on the latest version.*$/i, '')
-    .replace(/^ERROR:\s*/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  text = cutAtMarker(text, 'please report this issue');
+  text = cutAtMarker(text, 'confirm you are on the latest version');
+  text = trimTrailingSeparators(text);
+  if (text.toLowerCase().startsWith('error:')) {
+    text = text.slice('error:'.length).trim();
+  }
+  text = text.replace(/\s+/g, ' ').trim();
 
   if (/login|cookies|authenticat|rate-?limit|sign in|not logged/i.test(text)) {
     text += ' — נדרש session: הגדר YTDLP_COOKIES_FILE או YTDLP_COOKIES_FROM_BROWSER';
