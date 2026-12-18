@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=פאנל Claude Local
+Comment=סטטוס, מידע ותמונות של Claude Code Local
+Exec=/workspace/desktop-panel/open-panel.sh
+Icon=/workspace/smart-router/oneai_icon.png
+Terminal=false
+Categories=Utility;
+StartupNotify=true
