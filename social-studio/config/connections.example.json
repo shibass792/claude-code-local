@@ -28,5 +28,11 @@
     "baseUrl": "http://127.0.0.1:11434",
     "model": "",
     "note": "Local captions (optional)"
+  },
+  "publishServer": {
+    "enabled": false,
+    "baseUrl": "http://127.0.0.1:8787",
+    "sharedToken": "change-me-local-only",
+    "note": "Minimal publish-only server. Approval stays on desktop."
   }
 }

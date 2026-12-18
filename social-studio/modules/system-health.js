@@ -4,6 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const http = require('http');
+const { enrichComponent, getArchitectureBoard } = require('./architecture-map');
+const { probePublishServer } = require('./publish-client');
 
 const ROOT = path.join(__dirname, '..');
 const DATA_DIR = path.join(ROOT, 'data');
@@ -12,6 +14,7 @@ const OUTPUT_DIR = path.join(ROOT, 'output');
 const CONFIG_DIR = path.join(ROOT, 'config');
 const CONNECTIONS_FILE = path.join(CONFIG_DIR, 'connections.json');
 const TOKENS_STUB = path.join(CONFIG_DIR, 'tokens.example.json');
+const PUBLISH_SERVER_DIR = path.join(ROOT, 'publish-server');
 
 const STATUS = Object.freeze({
   OK: 'ok',
@@ -119,16 +122,33 @@ function defaultConnectionsConfig() {
       model: '',
       note: 'Local captions (optional)',
     },
+    publishServer: {
+      enabled: false,
+      baseUrl: 'http://127.0.0.1:8787',
+      sharedToken: 'change-me-local-only',
+      note: 'Minimal publish-only server. Approval stays on desktop.',
+    },
   };
 }
 
 function ensureConnectionsConfig() {
   const examplePath = path.join(CONFIG_DIR, 'connections.example.json');
+  const defaults = defaultConnectionsConfig();
   if (!fs.existsSync(CONNECTIONS_FILE)) {
     const seed = fs.existsSync(examplePath)
-      ? readJson(examplePath, defaultConnectionsConfig())
-      : defaultConnectionsConfig();
+      ? { ...defaults, ...readJson(examplePath, {}) }
+      : defaults;
     writeJson(CONNECTIONS_FILE, seed);
+  } else {
+    const current = readJson(CONNECTIONS_FILE, {});
+    let changed = false;
+    for (const [key, value] of Object.entries(defaults)) {
+      if (current[key] === undefined) {
+        current[key] = value;
+        changed = true;
+      }
+    }
+    if (changed) writeJson(CONNECTIONS_FILE, current);
   }
   if (!fs.existsSync(TOKENS_STUB)) {
     writeJson(TOKENS_STUB, {
@@ -139,7 +159,7 @@ function ensureConnectionsConfig() {
       TIKTOK_OPEN_ID: '',
     });
   }
-  return readJson(CONNECTIONS_FILE, defaultConnectionsConfig());
+  return readJson(CONNECTIONS_FILE, defaults);
 }
 
 function countFiles(dir, ext) {
@@ -161,7 +181,7 @@ function item({
   autoFixable = false,
   requiredForPublish = false,
 }) {
-  return {
+  return enrichComponent({
     id,
     nameHe,
     nameEn,
@@ -174,7 +194,7 @@ function item({
     fix,
     autoFixable,
     requiredForPublish,
-  };
+  });
 }
 
 async function buildHealthReport(options = {}) {
@@ -194,11 +214,15 @@ async function buildHealthReport(options = {}) {
   const ngrokOk = commandExists('ngrok');
   const ollamaBin = commandExists('ollama');
   const ollamaProbe = options.skipOllama ? { online: false, models: 0 } : await probeOllama();
+  const publishProbe = options.skipPublishServer
+    ? { online: false, baseUrl: cfg.publishServer?.baseUrl || 'http://127.0.0.1:8787', health: null }
+    : await probePublishServer(cfg.publishServer || {});
 
   const igToken = Boolean(cfg.instagram?.accessToken);
   const fbToken = Boolean(cfg.facebook?.accessToken);
   const ttToken = Boolean(cfg.tiktok?.accessToken);
   const tunnelReady = Boolean(cfg.tunnel?.enabled && (cloudflaredOk || ngrokOk || cfg.tunnel?.binary));
+  const publishServerScaffold = fs.existsSync(path.join(PUBLISH_SERVER_DIR, 'server.js'));
 
   const components = [
     item({
@@ -374,6 +398,31 @@ async function buildHealthReport(options = {}) {
       fix: 'לחץ תיקון מקומי ליצירת קובץ ברירת מחדל',
       autoFixable: true,
     }),
+    item({
+      id: 'publishServer',
+      nameHe: 'שרת פרסום מינימלי',
+      nameEn: 'Publish-only server',
+      category: 'network',
+      status: publishProbe.online
+        ? STATUS.OK
+        : cfg.publishServer?.enabled
+          ? STATUS.WARN
+          : publishServerScaffold
+            ? STATUS.WARN
+            : STATUS.BLOCKED,
+      working: publishProbe.online,
+      summary: publishProbe.online
+        ? 'עובד (מקבל רק אחרי אישור בפאנל)'
+        : cfg.publishServer?.enabled
+          ? 'מופעל בקונפיג — לא מגיב'
+          : 'סקאפולד מוכן — לא רץ',
+      detail: publishProbe.online
+        ? `מחובר ל-${publishProbe.baseUrl} · dryRun בשרת: ${publishProbe.health?.dryRun !== false ? 'כן' : 'לא'} · אישור רק בפאנל`
+        : `קבצים ב-publish-server/ · הפעלה: node publish-server/server.js · enabled=${Boolean(cfg.publishServer?.enabled)}`,
+      location: 'social-studio/publish-server/server.js',
+      fix: 'העתק config.example.json → config.json, התאם sharedToken ב-connections.json, הרץ node server.js',
+      requiredForPublish: false,
+    }),
   ];
 
   const working = components.filter((c) => c.status === STATUS.OK).length;
@@ -381,6 +430,7 @@ async function buildHealthReport(options = {}) {
   const down = components.filter((c) => c.status === STATUS.DOWN).length;
   const blocked = components.filter((c) => c.status === STATUS.BLOCKED).length;
   const broken = components.filter((c) => !c.working);
+  const architecture = getArchitectureBoard();
 
   return {
     generatedAt: new Date().toISOString(),
@@ -393,9 +443,11 @@ async function buildHealthReport(options = {}) {
       broken: broken.length,
       publishReady: igToken && fbToken && ttToken && tunnelReady && ffmpegOk,
       localReady: working >= 5,
+      publishServerOnline: publishProbe.online,
     },
     components,
     broken,
+    architecture,
     configPath: CONNECTIONS_FILE,
     legend: [
       { status: STATUS.OK, labelHe: 'עובד', meaning: 'רכיב מקומי פעיל או כלי זמין' },

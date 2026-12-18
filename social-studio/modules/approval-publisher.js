@@ -4,6 +4,19 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const visuals = require('./visuals');
+const { forwardApprovedCampaign } = require('./publish-client');
+
+const CONNECTIONS_FILE = path.join(__dirname, '..', 'config', 'connections.json');
+
+function readPublishServerConfig() {
+  try {
+    if (!fs.existsSync(CONNECTIONS_FILE)) return { enabled: false };
+    const cfg = JSON.parse(fs.readFileSync(CONNECTIONS_FILE, 'utf8'));
+    return cfg.publishServer || { enabled: false };
+  } catch {
+    return { enabled: false };
+  }
+}
 
 const OUTPUT_DIR = path.join(__dirname, '..', 'output');
 const PENDING_DB = path.join(OUTPUT_DIR, 'pending_campaigns.json');
@@ -198,6 +211,19 @@ async function publishCampaign(campaignData, options = {}) {
     urls,
   });
   writeJson(HISTORY_DB, history.slice(0, 200));
+
+  // Optional forward to publish-only server — only after local approval gate passed.
+  const publishServerCfg = readPublishServerConfig();
+  if (publishServerCfg.enabled) {
+    const remote = await forwardApprovedCampaign(campaign, campaign.platforms, publishServerCfg);
+    result.serverForward = remote;
+    if (remote.forwarded && remote.body?.urls) {
+      result.serverUrls = remote.body.urls;
+      result.serverJobId = remote.body.jobId;
+    }
+  } else {
+    result.serverForward = { forwarded: false, reason: 'publishServer.enabled=false' };
+  }
 
   return result;
 }

@@ -53,10 +53,10 @@
 
         <section class="dash-block health-block">
           <div class="block-head">
-            <h3>כל החיבורים והרכיבים — מה עובד / מה לא</h3>
+            <h3>כל החיבורים והרכיבים — מה עובד / מה לא / מה בפנים</h3>
             <div class="head-actions">
               <button type="button" class="btn ghost tiny" id="btn-repair-local">תקן הכל המקומי</button>
-              <button type="button" class="linkish" data-goto="connections-tab">מסך מלא</button>
+              <button type="button" class="linkish" data-goto="connections-tab">ארכיטקטורה + מסך מלא</button>
             </div>
           </div>
           <p id="health-overview" class="muted health-overview"></p>
@@ -202,10 +202,16 @@
         <header class="page-head dash-head">
           <div>
             <h2>חיבורי רשת ובריאות מערכת</h2>
-            <p>כל רכיב מוצג עם מיקום, סטטוס, והוראת תיקון — בלי לחכות לקבלת תשובה מהרשת.</p>
+            <p>לכל רכיב: מה בפנים, איפה רץ, להעביר/להשאיר, ומיקום קבצים — בלי לחכות לרשת.</p>
           </div>
           <button type="button" class="btn primary" id="btn-repair-connections">תקן הכל המקומי</button>
         </header>
+        <section class="dash-block arch-block">
+          <div class="block-head">
+            <h3>ארכיטקטורה — פאנל מול שרת פרסום</h3>
+          </div>
+          <div id="architecture-board" class="architecture-board"></div>
+        </section>
         <div id="health-legend" class="health-legend"></div>
         <div id="connections-list" class="connections-grid health-full"></div>
         <div class="history-block">

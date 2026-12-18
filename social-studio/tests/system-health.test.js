@@ -9,9 +9,10 @@ const dashboard = require('../modules/dashboard');
 
 describe('system health map', () => {
   it('reports every component with status, location and fix', async () => {
-    const report = await systemHealth.buildHealthReport({ skipOllama: true });
-    assert.ok(report.components.length >= 10);
+    const report = await systemHealth.buildHealthReport({ skipOllama: true, skipPublishServer: true });
+    assert.ok(report.components.length >= 11);
     assert.ok(report.overview.total === report.components.length);
+    assert.ok(report.architecture?.summaryHe);
     for (const c of report.components) {
       assert.ok(c.id, 'missing id');
       assert.ok(c.nameHe, `missing nameHe for ${c.id}`);
@@ -19,12 +20,14 @@ describe('system health map', () => {
       assert.ok(c.summary, `missing summary for ${c.id}`);
       assert.ok(c.location, `missing location for ${c.id}`);
       assert.ok(c.fix, `missing fix for ${c.id}`);
+      assert.ok(c.runsOnHe, `missing runsOnHe for ${c.id}`);
+      assert.ok(Array.isArray(c.contents) && c.contents.length >= 1, `missing contents for ${c.id}`);
       assert.equal(typeof c.working, 'boolean');
     }
   });
 
   it('marks local engine and dry-run as working without network tokens', async () => {
-    const report = await systemHealth.buildHealthReport({ skipOllama: true });
+    const report = await systemHealth.buildHealthReport({ skipOllama: true, skipPublishServer: true });
     const localEngine = report.components.find((c) => c.id === 'localEngine');
     const dryRun = report.components.find((c) => c.id === 'dryRunPublisher');
     const ig = report.components.find((c) => c.id === 'instagram');

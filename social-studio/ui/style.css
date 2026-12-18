@@ -403,6 +403,59 @@ textarea:focus, input:focus, select:focus {
   word-break: break-all;
 }
 .health-fix span, .health-meta span { color: var(--cyan-dim); }
+.health-contents {
+  margin: 0;
+  padding: 0 1.1rem 0 0;
+  list-style: disc;
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+.health-contents li { margin: 2px 0; }
+.health-card.move-move { border-color: rgba(240, 180, 41, 0.35); }
+.health-card.move-server { border-color: rgba(61, 231, 255, 0.35); }
+.architecture-board {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.arch-summary {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.95rem;
+}
+.arch-rules {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.arch-rule {
+  border: 1px solid rgba(61, 231, 255, 0.18);
+  border-radius: 6px;
+  padding: 10px 12px;
+  background: rgba(3, 16, 28, 0.55);
+}
+.arch-rule strong { display: block; margin-bottom: 4px; font-family: var(--font-display); font-size: 0.82rem; }
+.arch-rule p { margin: 0; font-size: 0.82rem; color: var(--muted); }
+.arch-group h4 {
+  margin: 0 0 8px;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  color: var(--cyan);
+}
+.arch-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.arch-item {
+  border: 1px solid rgba(126, 184, 200, 0.2);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: rgba(3, 16, 28, 0.4);
+}
+.arch-item strong { font-size: 0.8rem; }
+.arch-item .muted { margin: 4px 0; font-size: 0.75rem; }
 .health-legend {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));

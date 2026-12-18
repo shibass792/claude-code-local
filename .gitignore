@@ -12,4 +12,6 @@ orchestrator.key
 social-studio/node_modules/
 social-studio/output/
 social-studio/config/connections.json
+social-studio/publish-server/config.json
+social-studio/publish-server/publish-log.json
 social-studio/*.log

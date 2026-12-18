@@ -1,0 +1,19 @@
+{
+  "host": "127.0.0.1",
+  "port": 8787,
+  "sharedToken": "change-me-local-only",
+  "dryRun": true,
+  "note": "Approval stays on the desktop panel. This server only publishes already-approved campaigns.",
+  "instagram": {
+    "accessToken": "",
+    "pageId": ""
+  },
+  "facebook": {
+    "accessToken": "",
+    "pageId": ""
+  },
+  "tiktok": {
+    "accessToken": "",
+    "openId": ""
+  }
+}

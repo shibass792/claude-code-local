@@ -161,6 +161,13 @@ function statusLabel(status) {
   return status || '—';
 }
 
+function renderContentsList(contents) {
+  if (!Array.isArray(contents) || !contents.length) return '';
+  return `<ul class="health-contents">${contents
+    .map((item) => `<li>${escapeHtml(item)}</li>`)
+    .join('')}</ul>`;
+}
+
 function renderHealthCards(components, targetId) {
   const el = $(targetId);
   if (!el) return;
@@ -172,18 +179,69 @@ function renderHealthCards(components, targetId) {
   el.innerHTML = components
     .map(
       (c) => `
-      <article class="health-card status-${escapeHtml(c.status)}">
+      <article class="health-card status-${escapeHtml(c.status)} move-${escapeHtml(c.moveHint || 'keep')}">
         <div class="health-top">
           <strong>${escapeHtml(c.nameHe || c.labelHe || c.id)}</strong>
           <span class="status-pill">${escapeHtml(c.summary || statusLabel(c.status))}</span>
         </div>
         <p class="health-en muted" dir="ltr">${escapeHtml(c.nameEn || c.label || '')}</p>
         <p class="health-detail">${escapeHtml(c.detail || '')}</p>
-        <p class="health-meta"><span>מיקום:</span> <code dir="ltr">${escapeHtml(c.location || '')}</code></p>
+        <p class="health-meta"><span>רץ ב:</span> ${escapeHtml(c.runsOnHe || '—')}</p>
+        <p class="health-meta"><span>העברה:</span> ${escapeHtml(c.moveHintHe || '—')}</p>
+        <p class="health-meta"><span>מה בפנים:</span></p>
+        ${renderContentsList(c.contents)}
+        <p class="health-meta"><span>מיקום קבצים:</span> <code dir="ltr">${escapeHtml(c.location || '')}</code></p>
         <p class="health-fix"><span>תיקון:</span> ${escapeHtml(c.fix || '—')}</p>
       </article>`
     )
     .join('');
+}
+
+function renderArchitecture(architecture) {
+  const el = $('architecture-board');
+  if (!el || !architecture) return;
+  const rules = (architecture.rules || [])
+    .map(
+      (r) => `
+      <article class="arch-rule">
+        <strong>${escapeHtml(r.titleHe)}</strong>
+        <p>${escapeHtml(r.detailHe)}</p>
+      </article>`
+    )
+    .join('');
+
+  const sections = [
+    { key: 'keep', title: 'להשאיר בפאנל' },
+    { key: 'move', title: 'להעביר לשרת פרסום' },
+    { key: 'optional', title: 'אופציונלי להעברה' },
+    { key: 'server', title: 'רץ בשרת' },
+  ]
+    .map((sec) => {
+      const items = architecture.byMove?.[sec.key] || [];
+      if (!items.length) return '';
+      return `
+        <div class="arch-group">
+          <h4>${escapeHtml(sec.title)}</h4>
+          <div class="arch-items">
+            ${items
+              .map(
+                (it) => `
+              <article class="arch-item">
+                <strong dir="ltr">${escapeHtml(it.id)}</strong>
+                <p class="muted">${escapeHtml(it.runsOnHe)} · ${escapeHtml(it.moveHintHe)}</p>
+                ${renderContentsList(it.contents)}
+              </article>`
+              )
+              .join('')}
+          </div>
+        </div>`;
+    })
+    .join('');
+
+  el.innerHTML = `
+    <p class="arch-summary">${escapeHtml(architecture.summaryHe || '')}</p>
+    <div class="arch-rules">${rules}</div>
+    ${sections}`;
 }
 
 function renderHealthOverview(health) {
@@ -354,6 +412,7 @@ async function loadDashboard() {
   renderStatCards(data.stats);
   renderHealthOverview(data.health);
   renderHealthCards(data.health?.components || data.connections || [], 'dash-health');
+  renderArchitecture(data.health?.architecture);
   renderPendingRail(data.pending);
   renderWinnerRail(data.winners);
   renderArtists(data.artists);
@@ -440,6 +499,7 @@ async function loadConnections() {
   const history = await window.api.getHistory();
 
   renderLegend(report?.legend || []);
+  renderArchitecture(report?.architecture);
   renderHealthCards(report?.components || [], 'connections-list');
 
   const historyList = $('history-list');
