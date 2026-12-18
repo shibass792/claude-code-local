@@ -9,7 +9,7 @@ const path = require('path');
 const { classifyPath, isStudioProxyPath, STUDIO_PREFIXES } = require('./routes');
 const crypto = require('crypto');
 const { EXTRACT_PATTERNS, extractApiPaths, collectEndpoints, buildScanReport, walkFiles, requestOnce } = require('./scan');
-const { tryHandleOsBridge } = require('./proxy');
+const { tryHandleOsBridge, studioProxyTarget, sanitizeProxyHeaders } = require('./proxy');
 const { createOsServer, listenOsBridge, BIND_HOST } = require('./listen');
 const { patchServerSource, patchServerFile } = require('./patch-server');
 const { applyOsBridge } = require('./apply');
@@ -38,7 +38,7 @@ function request(server, method, urlPath, body, headers = {}) {
         } catch {
           json = null;
         }
-        resolve({ status: res.statusCode, json, raw });
+        resolve({ status: res.statusCode, json, raw, headers: res.headers });
       });
     });
     req.on('error', reject);
@@ -197,6 +197,60 @@ test('GET /api/engines proxies to a live Studio API', async () => {
 
     const health = await request(osServer, 'GET', '/api/os/health');
     assert.equal(health.json.studio.up, true);
+  } finally {
+    await new Promise((resolve) => osServer.close(resolve));
+    await new Promise((resolve) => studio.close(resolve));
+    if (prev === undefined) {
+      delete process.env.STUDIO_API_ORIGIN;
+    } else {
+      process.env.STUDIO_API_ORIGIN = prev;
+    }
+  }
+});
+
+test('studioProxyTarget pins host to the configured studio origin', () => {
+  const prev = process.env.STUDIO_API_ORIGIN;
+  process.env.STUDIO_API_ORIGIN = 'http://127.0.0.1:4052';
+  try {
+    const target = studioProxyTarget('http://evil.example/api/engines?x=1');
+    assert.equal(target.hostname, '127.0.0.1');
+    assert.equal(String(target.port), '4052');
+    assert.equal(target.path, '/api/engines?x=1');
+    const relative = studioProxyTarget('//evil.example/api/radar');
+    assert.equal(relative.hostname, '127.0.0.1');
+    assert.equal(relative.path, '/api/radar');
+  } finally {
+    if (prev === undefined) {
+      delete process.env.STUDIO_API_ORIGIN;
+    } else {
+      process.env.STUDIO_API_ORIGIN = prev;
+    }
+  }
+});
+
+test('proxy strips Location headers from studio responses', async () => {
+  const studio = await listen((req, res) => {
+    res.writeHead(302, {
+      Location: 'http://evil.example/phish',
+      Refresh: '0;url=http://evil.example/phish',
+      'Content-Type': 'application/json',
+    });
+    res.end(JSON.stringify({ ok: true, mock: false }));
+  });
+  const prev = process.env.STUDIO_API_ORIGIN;
+  process.env.STUDIO_API_ORIGIN = `http://127.0.0.1:${studio.address().port}`;
+  const osServer = await listen((req, res) => {
+    if (!tryHandleOsBridge(req, res)) {
+      res.writeHead(404);
+      res.end('nope');
+    }
+  });
+  try {
+    const proxied = await request(osServer, 'GET', '/api/engines');
+    assert.equal(proxied.status, 302);
+    assert.equal(proxied.headers.location, undefined);
+    assert.equal(proxied.headers.refresh, undefined);
+    assert.equal(sanitizeProxyHeaders({ Location: 'http://evil.example/' }).location, undefined);
   } finally {
     await new Promise((resolve) => osServer.close(resolve));
     await new Promise((resolve) => studio.close(resolve));

@@ -35,7 +35,15 @@ function pathnameOf(urlPath) {
   if (!urlPath) {
     return '';
   }
-  return String(urlPath).split('?')[0];
+  const raw = String(urlPath);
+  if (raw.includes('://') || raw.startsWith('//')) {
+    try {
+      return new URL(raw, 'http://127.0.0.1').pathname;
+    } catch {
+      return raw.split('?')[0];
+    }
+  }
+  return raw.split('?')[0];
 }
 
 function matchesPrefix(pathname, prefix) {

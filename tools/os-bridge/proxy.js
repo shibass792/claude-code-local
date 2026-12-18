@@ -13,11 +13,38 @@ const {
 } = require('./routes');
 const { buildScanReport } = require('./scan');
 
+const CORS_HEADERS = Object.freeze({
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type,X-Filename,X-Background-Id',
+});
+
+const JSON_HEADERS = Object.freeze({
+  'Content-Type': 'application/json; charset=utf-8',
+  ...CORS_HEADERS,
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+});
+
+const BLOCKED_PROXY_HEADERS = new Set([
+  'connection',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'te',
+  'trailers',
+  'transfer-encoding',
+  'upgrade',
+  'location',
+  'refresh',
+  'content-location',
+]);
+
 function sendJson(res, status, payload) {
   if (typeof res.setHeader === 'function') {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,X-Filename,X-Background-Id');
+    for (const [key, value] of Object.entries(JSON_HEADERS)) {
+      res.setHeader(key, value);
+    }
   }
   if (status === 204) {
     if (typeof res.status === 'function') {
@@ -25,11 +52,7 @@ function sendJson(res, status, payload) {
       return;
     }
     if (typeof res.writeHead === 'function' && !res.headersSent) {
-      res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type,X-Filename,X-Background-Id',
-      });
+      res.writeHead(204, { ...CORS_HEADERS });
     }
     res.end();
     return;
@@ -40,11 +63,7 @@ function sendJson(res, status, payload) {
   }
   const body = JSON.stringify(payload);
   if (typeof res.writeHead === 'function' && !res.headersSent) {
-    res.writeHead(status, {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Access-Control-Allow-Origin': '*',
-      'Cache-Control': 'no-store',
-    });
+    res.writeHead(status, { ...JSON_HEADERS });
   }
   res.end(body);
 }
@@ -118,13 +137,51 @@ async function localHealth() {
   };
 }
 
+function studioProxyTarget(reqUrl) {
+  let origin;
+  try {
+    origin = new URL(studioOrigin());
+  } catch {
+    return null;
+  }
+  let incoming;
+  try {
+    incoming = new URL(String(reqUrl || '/'), 'http://127.0.0.1');
+  } catch {
+    return null;
+  }
+  const path = `${incoming.pathname}${incoming.search}`;
+  if (!path.startsWith('/')) {
+    return null;
+  }
+  return {
+    protocol: origin.protocol,
+    hostname: origin.hostname,
+    port: origin.port || (origin.protocol === 'https:' ? 443 : 80),
+    host: origin.host,
+    path,
+  };
+}
+
+function sanitizeProxyHeaders(headers) {
+  const out = {
+    'access-control-allow-origin': '*',
+    'x-content-type-options': 'nosniff',
+  };
+  for (const [key, value] of Object.entries(headers || {})) {
+    if (BLOCKED_PROXY_HEADERS.has(String(key).toLowerCase())) {
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
 function proxyToStudio(req, res) {
   const origin = studioOrigin();
-  let target;
-  try {
-    target = new URL(req.url, origin);
-  } catch (error) {
-    sendJson(res, 400, { ok: false, mock: false, error: error.message });
+  const target = studioProxyTarget(req.url);
+  if (!target) {
+    sendJson(res, 400, { ok: false, mock: false, error: 'Invalid URL' });
     return;
   }
 
@@ -135,13 +192,13 @@ function proxyToStudio(req, res) {
   const proxyReq = http.request({
     protocol: target.protocol,
     hostname: target.hostname,
-    port: target.port || 80,
-    path: `${target.pathname}${target.search}`,
+    port: target.port,
+    path: target.path,
     method: req.method,
     headers,
     timeout: timeoutMs,
   }, (proxyRes) => {
-    const outHeaders = { ...proxyRes.headers, 'access-control-allow-origin': '*' };
+    const outHeaders = sanitizeProxyHeaders(proxyRes.headers);
     if (typeof res.writeHead === 'function' && !res.headersSent) {
       res.writeHead(proxyRes.statusCode || 502, outHeaders);
     }
@@ -252,6 +309,8 @@ module.exports = {
   sendCors204,
   probeStudio,
   localHealth,
+  studioProxyTarget,
+  sanitizeProxyHeaders,
   proxyToStudio,
   tryHandleOsBridge,
   mountOsBridge,

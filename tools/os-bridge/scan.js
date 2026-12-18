@@ -60,7 +60,7 @@ function extractApiPaths(source) {
       match = pattern.exec(source);
     }
   }
-  return [...found].sort();
+  return [...found].sort((a, b) => a.localeCompare(b));
 }
 
 function shouldSkipDir(name) {
