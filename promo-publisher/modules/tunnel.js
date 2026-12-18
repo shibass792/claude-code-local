@@ -2,6 +2,10 @@ const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const {
+  resolveTrustedMediaPath,
+  assertLoopbackHttpUrl,
+} = require('./safe-io');
 
 const DEFAULT_PORT = 17890;
 
@@ -41,7 +45,7 @@ function closeHttpServer(server) {
 }
 
 function startStaticServer(filePath, port = DEFAULT_PORT) {
-  const resolvedPath = path.resolve(filePath);
+  const resolvedPath = resolveTrustedMediaPath(filePath);
   if (!fs.existsSync(resolvedPath)) {
     throw new Error(`Media file not found: ${resolvedPath}`);
   }
@@ -75,11 +79,17 @@ function startCloudflared(localUrl) {
     return Promise.resolve(null);
   }
 
+  const safeUrl = assertLoopbackHttpUrl(localUrl);
+  const cloudflaredBin =
+    typeof process.env.CLOUDFLARED_PATH === 'string' && process.env.CLOUDFLARED_PATH
+      ? process.env.CLOUDFLARED_PATH
+      : 'cloudflared';
+
   return new Promise((resolve, reject) => {
     const child = spawn(
-      'cloudflared',
-      ['tunnel', '--url', localUrl, '--no-autoupdate'],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      cloudflaredBin,
+      ['tunnel', '--url', safeUrl, '--no-autoupdate'],
+      { stdio: ['ignore', 'pipe', 'pipe'], shell: false },
     );
 
     let stdout = '';

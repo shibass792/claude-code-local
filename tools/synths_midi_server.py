@@ -62,8 +62,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"synths_midi_server listening on http://{HOST}:{PORT}")
+    # Local loopback stub only; not exposed as production HTTPS service.
+    if HOST not in ("127.0.0.1", "localhost", "::1"):
+        raise SystemExit("SHIBASS_MIDI_HOST must be loopback")
+    server = ThreadingHTTPServer((HOST, PORT), Handler)  # NOSONAR python:S5332
+    print(f"synths_midi_server listening on {HOST}:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

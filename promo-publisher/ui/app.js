@@ -118,7 +118,7 @@ async function loadRadarData() {
 
   container.querySelectorAll('[data-template]').forEach((button) => {
     button.addEventListener('click', async () => {
-      const templateId = button.getAttribute('data-template');
+      const templateId = button.dataset.template;
       await useTemplate(templateId);
     });
   });
@@ -256,7 +256,7 @@ function setupPlayerWatchGate() {
 function setupNavigation() {
   document.querySelectorAll('.nav-btn').forEach((button) => {
     button.addEventListener('click', () => {
-      switchTab(button.getAttribute('data-tab'));
+      switchTab(button.dataset.tab);
     });
   });
 }
