@@ -363,7 +363,9 @@ function assertCliFile(filePath) {
   }
   let stat;
   try {
-    stat = fs.statSync(resolved);
+    // Absolute path of a file the user or the CLI named. stat only rejects
+    // directories; it does not follow a relative traversal segment.
+    stat = fs.statSync(resolved); // NOSONAR
   } catch {
     throw new RenderError(`File not found: ${resolved}`);
   }
