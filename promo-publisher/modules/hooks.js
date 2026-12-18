@@ -29,11 +29,21 @@ const SYSTEM_PROMPT = [
   '- Reply with JSON only. No commentary, no markdown fences.',
 ].join('\n');
 
+function stripWrappingQuotes(value) {
+  const edges = new Set(['"', "'", '`', ' ']);
+  let start = 0;
+  let end = value.length;
+  while (start < end && edges.has(value[start])) {
+    start += 1;
+  }
+  while (end > start && edges.has(value[end - 1])) {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
+
 function clean(value) {
-  return String(value ?? '')
-    .replace(/\s+/g, ' ')
-    .replace(/^["'`\s]+|["'`\s]+$/g, '')
-    .trim();
+  return stripWrappingQuotes(String(value ?? '').replace(/\s+/g, ' ')).trim();
 }
 
 function truncate(value, max = MAX_HOOK_LENGTH) {

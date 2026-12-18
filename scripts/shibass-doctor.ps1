@@ -33,6 +33,27 @@ function Test-Http([string]$Url) {
   }
 }
 
+function New-PortCheckRow($service, [string]$fallbackName) {
+  if (-not $service.port) { return $null }
+  $health = if ($service.health) { $service.health } else { "/" }
+  $base = if ($service.url) { $service.url.TrimEnd('/') } else { "http://127.0.0.1:$($service.port)" }
+  return [PSCustomObject]@{
+    Port = [int]$service.port
+    Name = if ($service.name) { $service.name } else { $fallbackName }
+    Url = "$base$health"
+  }
+}
+
+function Get-PortChecksFromSection($block) {
+  if (-not $block) { return @() }
+  $rows = @()
+  foreach ($prop in $block.PSObject.Properties) {
+    $row = New-PortCheckRow $prop.Value $prop.Name
+    if ($row) { $rows += $row }
+  }
+  return $rows
+}
+
 function Get-PortChecksFromJson([string]$JsonPath) {
   if (-not (Test-Path $JsonPath)) { return @() }
   try {
@@ -42,20 +63,7 @@ function Get-PortChecksFromJson([string]$JsonPath) {
   }
   $checks = @()
   foreach ($section in @("tier1_always_on", "tier2_panel_managed", "dev_only")) {
-    $block = $cfg.$section
-    if (-not $block) { continue }
-    $block.PSObject.Properties | ForEach-Object {
-      $svc = $_.Value
-      if ($svc.port) {
-        $health = if ($svc.health) { $svc.health } else { "/" }
-        $base = if ($svc.url) { $svc.url.TrimEnd('/') } else { "http://127.0.0.1:$($svc.port)" }
-        $checks += [PSCustomObject]@{
-          Port = [int]$svc.port
-          Name = if ($svc.name) { $svc.name } else { $_.Name }
-          Url = "$base$health"
-        }
-      }
-    }
+    $checks += Get-PortChecksFromSection $cfg.$section
   }
   return $checks | Sort-Object Port -Unique
 }

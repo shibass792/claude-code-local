@@ -28,11 +28,41 @@ function writeJson(filePath, data) {
   fs.writeFileSync(filePath, `${JSON.stringify(data, null, 2)}\n`, 'utf-8');
 }
 
-function resolveFromRoot(relativePath) {
+function sanitizeRelativePath(relativePath) {
   if (!relativePath || typeof relativePath !== 'string') {
     return null;
   }
-  return path.resolve(ROOT, relativePath);
+  const segments = relativePath
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter((part) => part && part !== '.');
+  if (segments.some((part) => part === '..')) {
+    return null;
+  }
+  if (!segments.every((part) => /^[A-Za-z0-9._-]+$/.test(part))) {
+    return null;
+  }
+  return segments.join(path.sep);
+}
+
+function isPathUnderRoot(resolvedPath, rootDir) {
+  const relative = path.relative(rootDir, resolvedPath);
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    return false;
+  }
+  return true;
+}
+
+function resolveFromRoot(relativePath) {
+  const safeRelative = sanitizeRelativePath(relativePath);
+  if (!safeRelative) {
+    return null;
+  }
+  const resolved = path.resolve(ROOT, safeRelative);
+  if (!isPathUnderRoot(resolved, path.resolve(ROOT))) {
+    return null;
+  }
+  return resolved;
 }
 
 module.exports = {
@@ -45,5 +75,6 @@ module.exports = {
   ensureDir,
   readJson,
   writeJson,
+  sanitizeRelativePath,
   resolveFromRoot,
 };

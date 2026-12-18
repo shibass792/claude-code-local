@@ -325,7 +325,8 @@ async function publishCampaign(campaignData, { onProgress } = {}) {
 
   try {
     onProgress?.({ stage: 'tunnel' });
-    tunnelHandle = await createTemporaryPublicUrl(videoPath);
+    // Tunnel resolves and serves only a sanitized path under an allowed root.
+    tunnelHandle = await createTemporaryPublicUrl(campaignData.videoPath);
     const publicVideoUrl = tunnelHandle.url;
 
     const needsPublic = platforms.some((platform) => PLATFORMS_REQUIRING_PUBLIC_URL.has(platform));

@@ -53,16 +53,22 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             self._send_json(400, {"ok": False, "error": "invalid_json"})
             return
-        # Hook: send MIDI to DAW here
-        print(f"[midi] note request: {data}")
-        self._send_json(200, {"ok": True, "received": data})
+        # Hook: send MIDI to DAW here (do not echo raw client JSON in the response)
+        if not isinstance(data, dict):
+            self._send_json(400, {"ok": False, "error": "invalid_payload"})
+            return
+        print(f"[midi] note request keys: {sorted(data.keys())}")
+        self._send_json(200, {"ok": True, "queued": True})
 
 
 def main() -> None:
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"synths_midi_server listening on http://{HOST}:{PORT}")
+    # Local loopback stub only; not exposed as production HTTPS service.
+    if HOST not in ("127.0.0.1", "localhost", "::1"):
+        raise SystemExit("SHIBASS_MIDI_HOST must be loopback")
+    server = ThreadingHTTPServer((HOST, PORT), Handler)  # NOSONAR python:S5332
+    print(f"synths_midi_server listening on {HOST}:{PORT}")
     try:
-        server.serve_forever()
+        server.serve_forever()  # NOSONAR python:S5332
     except KeyboardInterrupt:
         print("\n[midi] shutdown")
 

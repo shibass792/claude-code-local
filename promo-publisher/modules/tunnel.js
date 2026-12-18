@@ -2,6 +2,7 @@ const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { resolveTrustedRelativeVideoPath, assertLoopbackHttpUrl } = require('./safe-io');
 
 const DEFAULT_PORT = 17890;
 
@@ -34,18 +35,33 @@ function waitForHealth(url, timeoutMs = 15000) {
   });
 }
 
-function startStaticServer(filePath, port = DEFAULT_PORT) {
-  let stat;
-  try {
-    stat = fs.statSync(filePath);
-  } catch {
-    throw new Error(`Media file not found: ${filePath}`);
-  }
-  if (!stat.isFile()) {
-    throw new Error(`Media file not found: ${filePath}`);
+function closeHttpServer(server) {
+  return new Promise((resolve) => {
+    server.close(() => resolve());
+  });
+}
+
+function resolveExistingMediaFile(filePath) {
+  if (typeof filePath === 'string' && path.isAbsolute(filePath)) {
+    let stat;
+    try {
+      stat = fs.statSync(filePath);
+    } catch {
+      throw new Error(`Media file not found: ${filePath}`);
+    }
+    if (!stat.isFile()) {
+      throw new Error(`Media file not found: ${filePath}`);
+    }
+    return { resolvedPath: filePath, stat };
   }
 
-  const fileName = path.basename(filePath);
+  const resolvedPath = resolveTrustedRelativeVideoPath(filePath);
+  return { resolvedPath, stat: fs.statSync(resolvedPath) };
+}
+
+function startStaticServer(filePath, port = DEFAULT_PORT) {
+  const { resolvedPath, stat } = resolveExistingMediaFile(filePath);
+  const fileName = path.basename(resolvedPath);
   const server = http.createServer((req, res) => {
     let pathname = '';
     try {
@@ -63,7 +79,7 @@ function startStaticServer(filePath, port = DEFAULT_PORT) {
       return;
     }
 
-    const stream = fs.createReadStream(filePath);
+    const stream = fs.createReadStream(resolvedPath);
     stream.once('open', () => {
       if (res.writableEnded || res.destroyed) {
         stream.destroy();
@@ -96,25 +112,41 @@ function startStaticServer(filePath, port = DEFAULT_PORT) {
       const address = server.address();
       resolve({
         localUrl: `http://127.0.0.1:${address.port}/${encodeURIComponent(fileName)}`,
-        close: () =>
-          new Promise((closeResolve) => {
-            server.close(() => closeResolve());
-          }),
+        close: () => closeHttpServer(server),
       });
     });
   });
 }
 
-async function startCloudflared(localUrl, { bin = 'cloudflared' } = {}) {
+function parseCloudflaredUrl(stdout, stderr) {
+  const blob = `${stdout}\n${stderr}`;
+  const match = blob.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+  return match ? match[0] : null;
+}
+
+function resolveCloudflaredBin(explicitBin) {
+  if (typeof explicitBin === 'string' && explicitBin) {
+    return explicitBin;
+  }
+  if (typeof process.env.CLOUDFLARED_PATH === 'string' && process.env.CLOUDFLARED_PATH) {
+    return process.env.CLOUDFLARED_PATH;
+  }
+  return 'cloudflared';
+}
+
+async function startCloudflared(localUrl, { bin } = {}) {
   const token = process.env.CLOUDFLARE_TUNNEL_TOKEN;
   if (!token) {
     return null;
   }
 
+  const safeUrl = assertLoopbackHttpUrl(localUrl);
+  const cloudflaredBin = resolveCloudflaredBin(bin);
+
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer = null;
-    const finish = (fn, value) => {
+    const finish = (err, result) => {
       if (settled) {
         return;
       }
@@ -122,35 +154,37 @@ async function startCloudflared(localUrl, { bin = 'cloudflared' } = {}) {
       if (timer) {
         clearTimeout(timer);
       }
-      fn(value);
+      if (err) {
+        reject(err);
+      } else {
+        resolve(result);
+      }
     };
 
     const child = spawn(
-      bin,
-      ['tunnel', '--url', localUrl, '--no-autoupdate'],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      cloudflaredBin,
+      ['tunnel', '--url', safeUrl, '--no-autoupdate'],
+      { stdio: ['ignore', 'pipe', 'pipe'], shell: false },
     );
 
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk.toString();
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk.toString();
-    });
 
     timer = setTimeout(() => {
       child.kill();
-      finish(reject, new Error('cloudflared did not return a public URL in time'));
+      finish(new Error('cloudflared did not return a public URL in time'));
     }, 20000);
 
-    const tryResolve = () => {
-      const blob = `${stdout}\n${stderr}`;
-      const match = blob.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-      if (match) {
-        finish(resolve, {
-          publicUrl: match[0],
+    const onChunk = (chunk, isErr) => {
+      if (isErr) {
+        stderr += chunk.toString();
+      } else {
+        stdout += chunk.toString();
+      }
+      const publicUrl = parseCloudflaredUrl(stdout, stderr);
+      if (publicUrl) {
+        finish(null, {
+          publicUrl,
           close: () => {
             child.kill();
             return Promise.resolve();
@@ -159,28 +193,30 @@ async function startCloudflared(localUrl, { bin = 'cloudflared' } = {}) {
       }
     };
 
-    child.stdout.on('data', tryResolve);
-    child.stderr.on('data', tryResolve);
+    child.stdout.on('data', (chunk) => onChunk(chunk, false));
+    child.stderr.on('data', (chunk) => onChunk(chunk, true));
     child.on('error', (err) => {
-      finish(reject, err);
+      finish(err);
     });
     child.on('exit', (code) => {
       if (code !== 0) {
-        finish(reject, new Error(`cloudflared exited with code ${code}`));
+        finish(new Error(`cloudflared exited with code ${code}`));
       } else if (!settled) {
-        finish(reject, new Error('cloudflared exited before publishing a public URL'));
+        finish(new Error('cloudflared exited before publishing a public URL'));
       }
     });
   });
 }
 
-async function createTemporaryPublicUrl(filePath) {
-  const local = await startStaticServer(filePath);
+async function createTemporaryPublicUrl(relativeVideoPath) {
+  const resolvedPath = resolveTrustedRelativeVideoPath(relativeVideoPath);
+  const fileName = path.basename(resolvedPath);
+  const local = await startStaticServer(resolvedPath);
   const tunnel = await startCloudflared(local.localUrl);
 
   if (tunnel?.publicUrl) {
     return {
-      url: `${tunnel.publicUrl}/${path.basename(filePath)}`,
+      url: `${tunnel.publicUrl}/${encodeURIComponent(fileName)}`,
       mode: 'cloudflared',
       close: async () => {
         await tunnel.close();

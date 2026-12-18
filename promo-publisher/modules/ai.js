@@ -26,7 +26,11 @@ class AiUnavailableError extends Error {
 }
 
 function stripTrailingSlash(value) {
-  return value.replace(/\/+$/, '');
+  let end = value.length;
+  while (end > 0 && value[end - 1] === '/') {
+    end -= 1;
+  }
+  return value.slice(0, end);
 }
 
 function normalizeBaseUrl(value, fallback = DEFAULT_OLLAMA_HOST) {
@@ -248,6 +252,25 @@ async function chat({ system, prompt, json = false, temperature = 0.9, model } =
   return { text: content, model: chosenModel, provider: cfg.provider };
 }
 
+function extractFencedBlock(text) {
+  const open = text.indexOf('```');
+  if (open === -1) {
+    return null;
+  }
+  let rest = text.slice(open + 3);
+  if (rest.slice(0, 4).toLowerCase() === 'json') {
+    rest = rest.slice(4);
+  }
+  while (rest.startsWith(' ') || rest.startsWith('\n') || rest.startsWith('\t') || rest.startsWith('\r')) {
+    rest = rest.slice(1);
+  }
+  const close = rest.indexOf('```');
+  if (close === -1) {
+    return null;
+  }
+  return rest.slice(0, close);
+}
+
 /**
  * Local models often wrap JSON in prose or fences. Recover the first JSON value
  * rather than failing the whole generation.
@@ -258,8 +281,8 @@ function extractJson(text) {
     throw new Error('Empty AI response');
   }
 
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidates = [fenced?.[1], trimmed].filter(Boolean);
+  const fenced = extractFencedBlock(trimmed);
+  const candidates = [fenced, trimmed].filter(Boolean);
 
   for (const candidate of candidates) {
     try {
