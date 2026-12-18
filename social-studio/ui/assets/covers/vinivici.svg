@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640">
+  <defs>
+    <radialGradient id="g" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#f0b429" stop-opacity="0.45"/>
+      <stop offset="55%" stop-color="#3a2a08" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#02080f"/>
+    </radialGradient>
+    <linearGradient id="bars" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#f0b429" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#f0b429" stop-opacity="0.85"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="640" fill="url(#g)"/>
+  <g fill="url(#bars)">
+    <rect x="40" y="320" width="18" height="180" rx="4"/><rect x="76" y="292" width="18" height="198" rx="4"/><rect x="112" y="264" width="18" height="216" rx="4"/><rect x="148" y="236" width="18" height="234" rx="4"/><rect x="184" y="208" width="18" height="252" rx="4"/><rect x="220" y="320" width="18" height="270" rx="4"/><rect x="256" y="292" width="18" height="288" rx="4"/><rect x="292" y="264" width="18" height="180" rx="4"/><rect x="328" y="236" width="18" height="198" rx="4"/><rect x="364" y="208" width="18" height="216" rx="4"/><rect x="400" y="320" width="18" height="234" rx="4"/><rect x="436" y="292" width="18" height="252" rx="4"/><rect x="472" y="264" width="18" height="270" rx="4"/><rect x="508" y="236" width="18" height="288" rx="4"/><rect x="544" y="208" width="18" height="180" rx="4"/>
+  </g>
+  <circle cx="320" cy="250" r="88" fill="none" stroke="#f0b429" stroke-width="3" opacity="0.7"/>
+  <circle cx="320" cy="250" r="52" fill="#f0b429" opacity="0.2"/>
+  <text x="320" y="520" text-anchor="middle" font-family="Orbitron, Rajdhani, sans-serif" font-size="42" font-weight="700" fill="#e8fbff" letter-spacing="6">VINI VICI</text>
+  <text x="320" y="560" text-anchor="middle" font-family="Rajdhani, sans-serif" font-size="18" fill="#f0b429" letter-spacing="4">PSYTRANCE · RADAR</text>
+</svg>

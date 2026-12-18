@@ -1,0 +1,22 @@
+{
+  "host": "127.0.0.1",
+  "port": 8787,
+  "sharedToken": "change-me-local-only",
+  "dryRun": true,
+  "mediaBaseUrl": "",
+  "serveStatic": true,
+  "note": "Live: dryRun=false + mediaBaseUrl=https://YOUR-TUNNEL (cloudflared/ngrok) + platform tokens. mediaBaseUrl must reach GET /media/:token/:file on this server.",
+  "instagram": {
+    "accessToken": "",
+    "pageId": "",
+    "igUserId": ""
+  },
+  "facebook": {
+    "accessToken": "",
+    "pageId": ""
+  },
+  "tiktok": {
+    "accessToken": "",
+    "openId": ""
+  }
+}
