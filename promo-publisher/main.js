@@ -5,7 +5,8 @@ const path = require('path');
 const fs = require('fs');
 const radar = require('./modules/radar');
 const approvalEngine = require('./modules/approval-publisher');
-const { resolveFromRoot } = require('./modules/store');
+const { resolveFromRoot, confineToRoots, safeExternalUrl } = require('./modules/store');
+const { defaultRoots } = require('./modules/engines/library-index');
 const { startStudioApiServer } = require('./modules/api-server');
 const { readLog, getFormattedLog, clearLog } = require('./modules/creation-log');
 const { generateViralHooks } = require('./modules/engines/ollama-hooks');
@@ -143,10 +144,11 @@ ipcMain.handle('library:scan', async () => {
 ipcMain.handle('desk:get', async () => getDeskSnapshot());
 ipcMain.handle('gallery:get', async () => buildGallery());
 ipcMain.handle('shell:open-path', async (_event, target) => {
-  if (!target) {
+  const safePath = confineToRoots(target, [path.join(__dirname), ...defaultRoots()]);
+  if (!safePath) {
     return false;
   }
-  await shell.openPath(target);
+  await shell.openPath(safePath);
   return true;
 });
 ipcMain.handle('render:audio', async (_event, payload) => {
@@ -188,6 +190,10 @@ ipcMain.handle('approval:approve-and-publish', async (_event, campaignData) => {
 });
 
 ipcMain.handle('shell:open-external', async (_event, url) => {
-  await shell.openExternal(url);
+  const safeUrl = safeExternalUrl(url);
+  if (!safeUrl) {
+    return false;
+  }
+  await shell.openExternal(safeUrl);
   return true;
 });

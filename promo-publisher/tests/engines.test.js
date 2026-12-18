@@ -13,7 +13,7 @@ const { getDeskSnapshot, bytesLabel } = require('../modules/desk-panel');
 const { appendLog, getFormattedLog, clearLog, readLog } = require('../modules/creation-log');
 const approval = require('../modules/approval-publisher');
 const { createStudioApiServer } = require('../modules/api-server');
-const { OUTPUT_DIR, ensureDir } = require('../modules/store');
+const { OUTPUT_DIR, ROOT, ensureDir, confineToRoot, safeToken, safeExternalUrl } = require('../modules/store');
 
 function writeSilentWav(filePath, seconds = 1) {
   const sampleRate = 8000;
@@ -50,6 +50,16 @@ test('buildPrompt includes title and bpm', () => {
 
 test('quoteDrawtext escapes ffmpeg specials', () => {
   assert.equal(quoteDrawtext("A:B'C"), "A\\:B\\'C");
+});
+
+test('confineToRoot rejects path traversal and unsafe tokens', () => {
+  assert.equal(confineToRoot('/etc/passwd', ROOT), null);
+  assert.equal(confineToRoot(path.join(ROOT, '..', 'etc', 'passwd'), ROOT), null);
+  assert.ok(confineToRoot(path.join(OUTPUT_DIR, 'fixture.wav'), ROOT));
+  assert.equal(safeToken('../etc/passwd'), null);
+  assert.equal(safeToken('filmstrip_fixture'), 'filmstrip_fixture');
+  assert.equal(safeExternalUrl('http://127.0.0.1:17891/'), 'http://127.0.0.1:17891/');
+  assert.equal(safeExternalUrl('file:///etc/passwd'), null);
 });
 
 test('library classify and scan find fixture wav', () => {

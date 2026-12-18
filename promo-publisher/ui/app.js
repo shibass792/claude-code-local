@@ -66,13 +66,13 @@ function switchTab(tabId) {
   document.getElementById(tabId).classList.add('active');
   document.querySelector(`[data-tab="${tabId}"]`)?.classList.add('active');
 
-  if (tabId === 'desk-tab') loadDeskPanel();
-  if (tabId === 'radar-tab') loadRadarData();
-  if (tabId === 'approval-tab') loadApprovalQueue();
-  if (tabId === 'history-tab') loadHistory();
-  if (tabId === 'connections-tab') loadConnections();
-  if (tabId === 'create-tab') loadCreationLog();
-  if (tabId === 'player-tab') loadLibrary();
+  if (tabId === 'desk-tab') void loadDeskPanel();
+  if (tabId === 'radar-tab') void loadRadarData();
+  if (tabId === 'approval-tab') void loadApprovalQueue();
+  if (tabId === 'history-tab') void loadHistory();
+  if (tabId === 'connections-tab') void loadConnections();
+  if (tabId === 'create-tab') void loadCreationLog();
+  if (tabId === 'player-tab') void loadLibrary();
 }
 
 function engineIsLive(item) {
@@ -664,13 +664,13 @@ window.addEventListener('DOMContentLoaded', () => {
   setupActions();
   setupPlayerWatchGate();
   setupDropZone();
-  loadDeskPanel();
-  loadApprovalQueue();
-  loadCreationLog();
+  void loadDeskPanel();
+  void loadApprovalQueue();
+  void loadCreationLog();
   deskTimer = setInterval(() => {
     const deskOpen = document.getElementById('desk-tab')?.classList.contains('active');
     if (deskOpen) {
-      loadDeskPanel();
+      void loadDeskPanel();
     }
   }, 12000);
 });

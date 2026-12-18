@@ -2,6 +2,8 @@ const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { ROOT, confineToRoot, safeToken } = require('./store');
+const { CLOUDFLARED_BIN } = require('./binaries');
 
 const DEFAULT_PORT = 17890;
 
@@ -35,11 +37,14 @@ function waitForHealth(url, timeoutMs = 15000) {
 }
 
 function startStaticServer(filePath, port = DEFAULT_PORT) {
-  if (!fs.existsSync(filePath)) {
+  const mediaPath = confineToRoot(filePath, ROOT);
+  if (!mediaPath || !fs.existsSync(mediaPath)) {
     throw new Error(`Media file not found: ${filePath}`);
   }
 
-  const fileName = path.basename(filePath);
+  const fileName = safeToken(path.parse(mediaPath).name)
+    ? path.basename(mediaPath)
+    : 'reel.mp4';
   const server = http.createServer((req, res) => {
     if (!req.url || !req.url.includes(fileName)) {
       res.writeHead(404);
@@ -47,7 +52,7 @@ function startStaticServer(filePath, port = DEFAULT_PORT) {
       return;
     }
 
-    const stream = fs.createReadStream(filePath);
+    const stream = fs.createReadStream(mediaPath);
     res.writeHead(200, { 'Content-Type': 'video/mp4' });
     stream.pipe(res);
   });
@@ -72,10 +77,21 @@ async function startCloudflared(localUrl) {
     return null;
   }
 
+  let loopbackUrl;
+  try {
+    const parsed = new URL(String(localUrl));
+    if (parsed.protocol !== 'http:' || parsed.hostname !== '127.0.0.1') {
+      return null;
+    }
+    loopbackUrl = `http://127.0.0.1:${parsed.port}${parsed.pathname}`;
+  } catch {
+    return null;
+  }
+
   return new Promise((resolve, reject) => {
     const child = spawn(
-      'cloudflared',
-      ['tunnel', '--url', localUrl, '--no-autoupdate'],
+      CLOUDFLARED_BIN,
+      ['tunnel', '--url', loopbackUrl, '--no-autoupdate'],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     );
 
@@ -124,8 +140,9 @@ async function createTemporaryPublicUrl(filePath) {
   const tunnel = await startCloudflared(local.localUrl);
 
   if (tunnel?.publicUrl) {
+    const publicName = new URL(local.localUrl).pathname.replace(/^\//, '');
     return {
-      url: `${tunnel.publicUrl}/${path.basename(filePath)}`,
+      url: `${tunnel.publicUrl}/${publicName}`,
       mode: 'cloudflared',
       close: async () => {
         await tunnel.close();

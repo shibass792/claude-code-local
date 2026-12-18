@@ -137,6 +137,7 @@
           <div class="drop-zone" id="drop-zone">
             <h3>📁 גרור לכאן קובץ אודיו (WAV / MP3) או בחר קובץ</h3>
             <p>רינדור אמיתי: 1080×1920 · Waveform · כתוביות SRT</p>
+            <label for="audio-file">קובץ אודיו</label>
             <input id="audio-file" type="file" accept="audio/*,.wav,.mp3,.flac,.ogg,.m4a">
             <div class="form-group" style="margin-top:16px;text-align:right">
               <label for="create-title">שם הטראק</label>
@@ -168,6 +169,7 @@
           <button class="btn btn-secondary" id="btn-scan-library" type="button">🔍 סרוק ספרייה</button>
         </header>
         <p id="library-status" class="muted">אין אינדקס מוזיקה — הרץ סריקה</p>
+        <label for="library-select">ספריית מוזיקה</label>
         <select id="library-select" size="8" class="library-select"></select>
         <audio id="universal-player" controls></audio>
         <div class="player-controls">

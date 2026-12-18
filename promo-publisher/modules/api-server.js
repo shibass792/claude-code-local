@@ -2,7 +2,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { URL } = require('url');
-const { ROOT } = require('./store');
+const { ROOT, confineToRoot, confineToRoots, safeToken } = require('./store');
+const { defaultRoots } = require('./engines/library-index');
 const { readLog, getFormattedLog, clearLog, appendLog } = require('./creation-log');
 const { generateViralHooks, probeOllama } = require('./engines/ollama-hooks');
 const { renderVerticalReel, probeFfmpeg } = require('./engines/ffmpeg-render');
@@ -68,9 +69,9 @@ function readBody(req) {
 }
 
 function serveStatic(req, res, url) {
-  const relative = url.pathname === '/' ? '/index.html' : url.pathname;
-  const filePath = path.normalize(path.join(UI_DIR, relative));
-  if (!filePath.startsWith(UI_DIR)) {
+  const relative = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
+  const filePath = confineToRoot(path.join(UI_DIR, relative), UI_DIR);
+  if (!filePath) {
     sendJson(res, 403, { error: 'Forbidden' });
     return true;
   }
@@ -84,23 +85,30 @@ function serveStatic(req, res, url) {
 }
 
 function streamFile(res, filePath, downloadName) {
-  if (!filePath || !fs.existsSync(filePath)) {
+  const safePath = confineToRoots(filePath, [ROOT, ...defaultRoots()]);
+  if (!safePath || !fs.existsSync(safePath)) {
     sendJson(res, 404, { error: 'File not found' });
     return;
   }
-  const ext = path.extname(filePath).toLowerCase();
+  const ext = path.extname(safePath).toLowerCase();
+  const name = safeToken(path.parse(downloadName ?? path.basename(safePath)).name);
   res.writeHead(200, {
     'Content-Type': MIME[ext] ?? 'application/octet-stream',
-    'Content-Disposition': `inline; filename="${downloadName ?? path.basename(filePath)}"`,
+    'Content-Disposition': `inline; filename="${name ?? 'media'}${ext}"`,
     'Cache-Control': 'no-store',
   });
-  fs.createReadStream(filePath).pipe(res);
+  fs.createReadStream(safePath).pipe(res);
 }
 
 function streamLibraryFile(res, id) {
+  const itemId = safeToken(id);
+  if (!itemId) {
+    sendJson(res, 404, { error: 'Library item not found' });
+    return;
+  }
   const covers = ensureDefaultCovers();
-  const cover = covers.find((item) => item.id === id);
-  const item = cover ?? getLibraryItem(id);
+  const cover = covers.find((item) => item.id === itemId);
+  const item = cover ?? getLibraryItem(itemId);
   if (!item || !fs.existsSync(item.path)) {
     sendJson(res, 404, { error: 'Library item not found' });
     return;
@@ -109,8 +117,13 @@ function streamLibraryFile(res, id) {
 }
 
 async function streamLibraryThumb(res, id) {
+  const itemId = safeToken(id);
+  if (!itemId) {
+    sendJson(res, 404, { error: 'Library item not found' });
+    return;
+  }
   const covers = ensureDefaultCovers();
-  const item = covers.find((entry) => entry.id === id) ?? getLibraryItem(id);
+  const item = covers.find((entry) => entry.id === itemId) ?? getLibraryItem(itemId);
   if (!item) {
     sendJson(res, 404, { error: 'Library item not found' });
     return;
@@ -121,7 +134,7 @@ async function streamLibraryThumb(res, id) {
   }
   const existing = getThumbFile(id);
   if (existing) {
-    streamFile(res, existing, `${id}.jpg`);
+    streamFile(res, existing, `${itemId}.jpg`);
     return;
   }
   const generated = await ensureVideoThumb(item);
@@ -129,13 +142,14 @@ async function streamLibraryThumb(res, id) {
     sendJson(res, 404, { error: 'Thumbnail not available' });
     return;
   }
-  streamFile(res, generated, `${id}.jpg`);
+  streamFile(res, generated, `${itemId}.jpg`);
 }
 
 function serveOutput(res, url) {
-  const filePath = path.normalize(path.join(ROOT, url.pathname));
   const outputRoot = path.join(ROOT, 'output');
-  if (!filePath.startsWith(outputRoot)) {
+  const relative = url.pathname.replace(/^\/+/, '');
+  const filePath = confineToRoot(path.join(ROOT, relative), outputRoot);
+  if (!filePath) {
     sendJson(res, 403, { error: 'Forbidden' });
     return true;
   }
@@ -179,7 +193,11 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/filmstrip/')) {
     const parts = url.pathname.split('/').filter(Boolean);
-    const campaignId = decodeURIComponent(parts[2] ?? '');
+    const campaignId = safeToken(decodeURIComponent(parts[2] ?? ''));
+    if (!campaignId) {
+      sendJson(res, 400, { error: 'Invalid campaign id' });
+      return;
+    }
     if (parts[3] === 'frame') {
       const filePath = getFilmstripFramePath(campaignId, parts[4]);
       if (!filePath) {
@@ -190,7 +208,11 @@ async function handleApi(req, res, url) {
       return;
     }
     const queue = approval.getPendingQueue();
-    const campaign = queue.find((item) => item.id === campaignId) ?? { id: campaignId, videoPath: url.searchParams.get('video') };
+    const campaign = queue.find((item) => item.id === campaignId);
+    if (!campaign) {
+      sendJson(res, 404, { error: 'Campaign not found' });
+      return;
+    }
     sendJson(res, 200, await filmstripForCampaign(campaign));
     return;
   }
@@ -237,12 +259,12 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/library/file/')) {
-    streamLibraryFile(res, url.pathname.split('/').pop());
+    streamLibraryFile(res, safeToken(url.pathname.split('/').pop()));
     return;
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/library/thumb/')) {
-    await streamLibraryThumb(res, url.pathname.split('/').pop());
+    await streamLibraryThumb(res, safeToken(url.pathname.split('/').pop()));
     return;
   }
 
@@ -254,7 +276,11 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'POST' && url.pathname === '/api/render') {
     const body = await readBody(req);
-    const audioPath = body.audioPath;
+    const audioPath = confineToRoots(body.audioPath, [ROOT, ...defaultRoots()]);
+    if (!audioPath) {
+      sendJson(res, 400, { error: 'Audio path is not allowed' });
+      return;
+    }
     const rendered = await renderVerticalReel({
       audioPath,
       hook: body.hook,

@@ -2,8 +2,9 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
-const { OUTPUT_DIR, ensureDir, readJson, writeJson, resolveFromRoot } = require('../store');
+const { OUTPUT_DIR, ROOT, ensureDir, readJson, writeJson, resolveFromRoot, confineToRoot, safeToken } = require('../store');
 const { probeFfmpeg } = require('./ffmpeg-render');
+const { FFMPEG_BIN, FFPROBE_BIN } = require('../binaries');
 
 const execFileAsync = promisify(execFile);
 const FILMSTRIP_DIR = path.join(OUTPUT_DIR, 'filmstrips');
@@ -11,7 +12,7 @@ const DEFAULT_FRAMES = 8;
 
 function runFfmpeg(args) {
   return new Promise((resolve, reject) => {
-    const child = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', (chunk) => {
       stderr += chunk.toString();
@@ -28,7 +29,7 @@ function runFfmpeg(args) {
 }
 
 function safeCampaignId(campaignId) {
-  return String(campaignId ?? 'unknown').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+  return safeToken(campaignId) ?? 'unknown';
 }
 
 function stripDir(campaignId) {
@@ -59,7 +60,7 @@ function sampleTimes(duration, count) {
 
 async function probeDuration(videoPath) {
   try {
-    const { stdout } = await execFileAsync('ffprobe', [
+    const { stdout } = await execFileAsync(FFPROBE_BIN, [
       '-v',
       'error',
       '-show_entries',
@@ -97,7 +98,8 @@ function publicFrames(campaignId, frames) {
 
 async function extractFilmstrip({ campaignId, videoPath, frameCount = DEFAULT_FRAMES }) {
   const id = safeCampaignId(campaignId);
-  if (!videoPath || !fs.existsSync(videoPath)) {
+  const mediaPath = confineToRoot(videoPath, ROOT);
+  if (!mediaPath || !fs.existsSync(mediaPath)) {
     return emptyStrip(id, 'video missing');
   }
 
@@ -106,14 +108,14 @@ async function extractFilmstrip({ campaignId, videoPath, frameCount = DEFAULT_FR
     return emptyStrip(id, 'FFmpeg is not installed');
   }
 
-  const stat = fs.statSync(videoPath);
+  const stat = fs.statSync(mediaPath);
   const dir = stripDir(id);
   ensureDir(dir);
   const manifestPath = path.join(dir, 'manifest.json');
   const cached = readJson(manifestPath, null);
   if (
     cached?.mtime === stat.mtime.toISOString() &&
-    cached?.videoPath === videoPath &&
+    cached?.videoPath === mediaPath &&
     Array.isArray(cached.frames) &&
     cached.frames.length &&
     cached.frames.every((frame) => fs.existsSync(frameFile(id, frame.index)))
@@ -127,7 +129,7 @@ async function extractFilmstrip({ campaignId, videoPath, frameCount = DEFAULT_FR
     };
   }
 
-  const duration = await probeDuration(videoPath);
+  const duration = await probeDuration(mediaPath);
   const times = sampleTimes(duration, frameCount);
   const frames = [];
 
@@ -139,7 +141,7 @@ async function extractFilmstrip({ campaignId, videoPath, frameCount = DEFAULT_FR
       '-ss',
       String(seconds),
       '-i',
-      videoPath,
+      mediaPath,
       '-frames:v',
       '1',
       '-vf',
@@ -159,7 +161,7 @@ async function extractFilmstrip({ campaignId, videoPath, frameCount = DEFAULT_FR
 
   const payload = {
     campaignId: id,
-    videoPath,
+    videoPath: mediaPath,
     mtime: stat.mtime.toISOString(),
     duration,
     frames,
@@ -182,6 +184,9 @@ async function filmstripForCampaign(campaign) {
   const absolute = path.isAbsolute(campaign.videoPath ?? '')
     ? campaign.videoPath
     : resolveFromRoot(campaign.videoPath);
+  if (!confineToRoot(absolute, ROOT)) {
+    return emptyStrip(safeCampaignId(campaign.id), 'video missing');
+  }
   return extractFilmstrip({
     campaignId: campaign.id,
     videoPath: absolute,
@@ -200,8 +205,13 @@ async function enrichQueueWithFilmstrips(queue) {
 }
 
 function getFilmstripFramePath(campaignId, index) {
-  const dest = frameFile(campaignId, Number(index));
-  if (!fs.existsSync(dest)) {
+  const id = safeToken(campaignId);
+  const frameIndex = Number.parseInt(String(index), 10);
+  if (!id || !Number.isInteger(frameIndex) || frameIndex < 0 || frameIndex > 31) {
+    return null;
+  }
+  const dest = confineToRoot(frameFile(id, frameIndex), FILMSTRIP_DIR);
+  if (!dest || !fs.existsSync(dest)) {
     return null;
   }
   return dest;

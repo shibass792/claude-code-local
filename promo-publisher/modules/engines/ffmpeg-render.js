@@ -2,8 +2,10 @@ const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
 const fs = require('fs');
 const path = require('path');
-const { OUTPUT_DIR, ensureDir } = require('../store');
+const { OUTPUT_DIR, ROOT, ensureDir, confineToRoots } = require('../store');
 const { appendLog } = require('../creation-log');
+const { FFMPEG_BIN } = require('../binaries');
+const { defaultRoots } = require('./library-index');
 
 const execFileAsync = promisify(execFile);
 
@@ -17,7 +19,7 @@ function quoteDrawtext(text) {
 
 async function probeFfmpeg() {
   try {
-    const { stdout, stderr } = await execFileAsync('ffmpeg', ['-version']);
+    const { stdout, stderr } = await execFileAsync(FFMPEG_BIN, ['-version']);
     const blob = `${stdout}\n${stderr}`;
     const first = blob.split('\n')[0] ?? 'ffmpeg';
     return { configured: true, live: true, version: first.trim() };
@@ -32,7 +34,7 @@ async function probeFfmpeg() {
 
 function runFfmpeg(args) {
   return new Promise((resolve, reject) => {
-    const child = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', (chunk) => {
       stderr += chunk.toString();
@@ -61,7 +63,8 @@ function writeSidecarSrt(outputMp4, hook) {
 }
 
 async function renderVerticalReel({ audioPath, hook, title }) {
-  if (!audioPath || !fs.existsSync(audioPath)) {
+  const mediaPath = confineToRoots(audioPath, [ROOT, ...defaultRoots()]);
+  if (!mediaPath || !fs.existsSync(mediaPath)) {
     throw new Error('Audio file not found for render');
   }
 
@@ -77,7 +80,7 @@ async function renderVerticalReel({ audioPath, hook, title }) {
   const outputPath = path.join(outDir, `reels_render_${stamp}.mp4`);
   const hookText = quoteDrawtext(hook || title || 'ShiBass');
 
-  appendLog('info', 'render', `Rendering 9:16 from ${audioPath}`);
+  appendLog('info', 'render', `Rendering 9:16 from ${mediaPath}`);
 
   const filter = [
     '[0:a]showwaves=s=1080x720:mode=cline:rate=30:colors=0xC084FC[wf]',
@@ -90,7 +93,7 @@ async function renderVerticalReel({ audioPath, hook, title }) {
     await runFfmpeg([
       '-y',
       '-i',
-      audioPath,
+      mediaPath,
       '-filter_complex',
       filter,
       '-map',
@@ -121,7 +124,7 @@ async function renderVerticalReel({ audioPath, hook, title }) {
       '-i',
       'color=c=0x12081f:s=1080x1920:r=30',
       '-i',
-      audioPath,
+      mediaPath,
       '-shortest',
       '-c:v',
       'libx264',

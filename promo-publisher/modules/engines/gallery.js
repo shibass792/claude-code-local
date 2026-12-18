@@ -1,16 +1,17 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { ROOT, OUTPUT_DIR, ensureDir } = require('../store');
-const { getLibrary, fileId, IMAGE_EXT, VIDEO_EXT } = require('./library-index');
+const { ROOT, OUTPUT_DIR, ensureDir, confineToRoots, confineToRoot, safeToken } = require('../store');
+const { getLibrary, fileId, IMAGE_EXT, VIDEO_EXT, defaultRoots } = require('./library-index');
 const { probeFfmpeg } = require('./ffmpeg-render');
+const { FFMPEG_BIN } = require('../binaries');
 
 const COVERS_DIR = path.join(ROOT, 'library', 'covers');
 const THUMBS_DIR = path.join(OUTPUT_DIR, 'thumbs');
 
 function runFfmpeg(args) {
   return new Promise((resolve, reject) => {
-    const child = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', (chunk) => {
       stderr += chunk.toString();
@@ -85,16 +86,24 @@ function ensureDefaultCovers() {
 }
 
 function thumbPathFor(id) {
-  return path.join(THUMBS_DIR, `${id}.jpg`);
+  const token = safeToken(id);
+  if (!token) {
+    return null;
+  }
+  return path.join(THUMBS_DIR, `${token}.jpg`);
 }
 
 async function ensureVideoThumb(item) {
-  if (!item || item.kind !== 'video' || !fs.existsSync(item.path)) {
+  const mediaPath = confineToRoots(item?.path, [ROOT, ...defaultRoots()]);
+  if (!item || item.kind !== 'video' || !mediaPath || !fs.existsSync(mediaPath)) {
     return null;
   }
 
   ensureDir(THUMBS_DIR);
   const dest = thumbPathFor(item.id);
+  if (!dest) {
+    return null;
+  }
   if (fs.existsSync(dest) && fs.statSync(dest).size > 32) {
     return dest;
   }
@@ -110,7 +119,7 @@ async function ensureVideoThumb(item) {
       '-ss',
       '0.4',
       '-i',
-      item.path,
+      mediaPath,
       '-frames:v',
       '1',
       '-vf',
@@ -187,14 +196,11 @@ async function buildGallery(library = getLibrary()) {
 }
 
 function getThumbFile(id) {
-  if (!id) {
+  const dest = confineToRoot(thumbPathFor(id), THUMBS_DIR);
+  if (!dest || !fs.existsSync(dest)) {
     return null;
   }
-  const dest = thumbPathFor(id);
-  if (fs.existsSync(dest)) {
-    return dest;
-  }
-  return null;
+  return dest;
 }
 
 module.exports = {

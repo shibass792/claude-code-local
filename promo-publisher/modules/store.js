@@ -4,6 +4,58 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const OUTPUT_DIR = path.join(ROOT, 'output');
 
+function isInside(root, candidate) {
+  const base = path.resolve(String(root));
+  const resolved = path.resolve(String(candidate));
+  return resolved === base || resolved.startsWith(`${base}${path.sep}`);
+}
+
+function confineToRoots(candidate, roots = [ROOT]) {
+  if (typeof candidate !== 'string' || candidate.length === 0 || candidate.includes('\0')) {
+    return null;
+  }
+  const resolved = path.resolve(candidate);
+  for (const root of roots) {
+    if (isInside(root, resolved)) {
+      return resolved;
+    }
+  }
+  return null;
+}
+
+function confineToRoot(candidate, root = ROOT) {
+  return confineToRoots(candidate, [root]);
+}
+
+function safeToken(value, max = 80) {
+  const text = String(value ?? '');
+  if (text.length === 0 || text.length > max) {
+    return null;
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(text)) {
+    return null;
+  }
+  return text;
+}
+
+function safeExternalUrl(raw) {
+  try {
+    const parsed = new URL(String(raw));
+    if (parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+    ) {
+      return parsed.href;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 function ensureDir(dirPath) {
   fs.mkdirSync(dirPath, { recursive: true });
 }
@@ -28,7 +80,7 @@ function resolveFromRoot(relativePath) {
   if (!relativePath || typeof relativePath !== 'string') {
     return null;
   }
-  return path.resolve(ROOT, relativePath);
+  return confineToRoot(path.resolve(ROOT, relativePath), ROOT);
 }
 
 module.exports = {
@@ -44,4 +96,9 @@ module.exports = {
   readJson,
   writeJson,
   resolveFromRoot,
+  isInside,
+  confineToRoot,
+  confineToRoots,
+  safeToken,
+  safeExternalUrl,
 };
