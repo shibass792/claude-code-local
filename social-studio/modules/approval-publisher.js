@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const visuals = require('./visuals');
-const { forwardApprovedCampaign } = require('./publish-client');
+const { forwardApprovedCampaign, probePublishServer } = require('./publish-client');
 
 const CONNECTIONS_FILE = path.join(__dirname, '..', 'config', 'connections.json');
 
@@ -16,6 +16,36 @@ function readPublishServerConfig() {
   } catch {
     return { enabled: false };
   }
+}
+
+async function resolvePublishMode(options = {}) {
+  if (options.dryRun === false) {
+    return { dryRun: false, preferLive: true, reason: 'options.dryRun=false' };
+  }
+  if (options.dryRun === true) {
+    return { dryRun: true, preferLive: false, reason: 'options.dryRun=true' };
+  }
+  const publishServerCfg = readPublishServerConfig();
+  if (!publishServerCfg.enabled) {
+    return { dryRun: true, preferLive: false, reason: 'publishServer disabled' };
+  }
+  const probe = await probePublishServer(publishServerCfg);
+  if (probe.online && probe.health?.liveReady) {
+    return {
+      dryRun: false,
+      preferLive: true,
+      reason: 'publish-server liveReady',
+      publishServerCfg,
+      probe,
+    };
+  }
+  return {
+    dryRun: true,
+    preferLive: false,
+    reason: probe.online ? 'server dry-run / not liveReady' : 'server offline',
+    publishServerCfg,
+    probe,
+  };
 }
 
 const OUTPUT_DIR = path.join(__dirname, '..', 'output');
@@ -150,11 +180,12 @@ function assertCanPublish(campaign) {
 }
 
 /**
- * Dry-run / local publisher. Records intent + mock URLs.
- * Real Meta/TikTok upload hooks go here once tokens + tunnel are wired.
+ * Human-approved publisher. Local dry-run by default; when publish-server
+ * reports liveReady, forwards with preferLive and uses server URLs.
  */
 async function publishCampaign(campaignData, options = {}) {
-  const dryRun = options.dryRun !== false;
+  const mode = await resolvePublishMode(options);
+  const dryRun = mode.dryRun;
   const all = loadAllCampaigns();
   const idx = all.findIndex((c) => c.id === campaignData.id);
   const campaign = idx >= 0 ? { ...all[idx], ...campaignData } : { ...campaignData };
@@ -177,6 +208,7 @@ async function publishCampaign(campaignData, options = {}) {
   const result = {
     success: true,
     dryRun,
+    publishMode: mode.reason,
     publishedAt,
     campaignId: campaign.id,
     platforms: campaign.platforms,
@@ -187,10 +219,38 @@ async function publishCampaign(campaignData, options = {}) {
     hashtags: campaign.hashtags,
   };
 
+  // Forward to publish server after local approval gate — only when enabled.
+  const publishServerCfg = mode.publishServerCfg || readPublishServerConfig();
+  if (publishServerCfg.enabled) {
+    const remote = await forwardApprovedCampaign(campaign, campaign.platforms, {
+      ...publishServerCfg,
+      preferLive: mode.preferLive,
+    });
+    result.serverForward = remote;
+    if (remote.forwarded && remote.body) {
+      result.serverJobId = remote.body.jobId;
+      result.serverDryRun = remote.body.dryRun;
+      if (remote.body.urls) {
+        result.serverUrls = remote.body.urls;
+        if (remote.body.dryRun === false) {
+          Object.assign(result.urls, remote.body.urls);
+          result.dryRun = false;
+          result.mediaUrl = remote.body.mediaUrl;
+        }
+      }
+      if (remote.body.ok === false) {
+        result.success = false;
+        result.error = remote.body.error || 'פרסום חי בשרת נכשל';
+      }
+    }
+  } else {
+    result.serverForward = { forwarded: false, reason: 'publishServer.enabled=false' };
+  }
+
   if (idx >= 0) {
     all[idx] = {
       ...campaign,
-      status: STATUS.PUBLISHED,
+      status: result.success ? STATUS.PUBLISHED : STATUS.FAILED,
       publishedAt,
       publishResult: result,
     };
@@ -207,23 +267,11 @@ async function publishCampaign(campaignData, options = {}) {
     title: campaign.title,
     platforms: campaign.platforms,
     publishedAt,
-    dryRun,
-    urls,
+    dryRun: result.dryRun,
+    urls: result.urls,
+    serverJobId: result.serverJobId,
   });
   writeJson(HISTORY_DB, history.slice(0, 200));
-
-  // Optional forward to publish-only server — only after local approval gate passed.
-  const publishServerCfg = readPublishServerConfig();
-  if (publishServerCfg.enabled) {
-    const remote = await forwardApprovedCampaign(campaign, campaign.platforms, publishServerCfg);
-    result.serverForward = remote;
-    if (remote.forwarded && remote.body?.urls) {
-      result.serverUrls = remote.body.urls;
-      result.serverJobId = remote.body.jobId;
-    }
-  } else {
-    result.serverForward = { forwarded: false, reason: 'publishServer.enabled=false' };
-  }
 
   return result;
 }
@@ -252,6 +300,7 @@ module.exports = {
   getPublishHistory,
   getConnectionHealth,
   assertCanPublish,
+  resolvePublishMode,
   PENDING_DB,
   RESULTS_DB,
   HISTORY_DB,

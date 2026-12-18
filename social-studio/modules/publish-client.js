@@ -116,6 +116,8 @@ async function forwardApprovedCampaign(campaign, platforms, cfg = {}) {
   }
   const baseUrl = (cfg.baseUrl || 'http://127.0.0.1:8787').replace(/\/$/, '');
   const token = cfg.sharedToken || '';
+  const live = Boolean(cfg.preferLive || cfg.live);
+  const timeoutMs = live ? cfg.liveTimeoutMs || 120000 : cfg.timeoutMs || 8000;
   const payload = {
     campaign: {
       id: campaign.id,
@@ -129,21 +131,31 @@ async function forwardApprovedCampaign(campaign, platforms, cfg = {}) {
     },
     platforms,
     approvedAt: new Date().toISOString(),
+    videoPath: campaign.videoPath || '',
+    publicMediaUrl: campaign.publicMediaUrl || cfg.publicMediaUrl || '',
+    mediaBaseUrl: cfg.mediaBaseUrl || '',
   };
 
   try {
-    const res = await postJson(`${baseUrl}/v1/publish`, payload, {
-      Authorization: `Bearer ${token}`,
-    });
+    const res = await postJson(
+      `${baseUrl}/v1/publish`,
+      payload,
+      {
+        Authorization: `Bearer ${token}`,
+      },
+      timeoutMs
+    );
     return {
       forwarded: res.status >= 200 && res.status < 300 && res.body?.ok !== false,
       status: res.status,
       body: res.body,
+      liveAttempted: live || res.body?.dryRun === false,
     };
   } catch (err) {
     return {
       forwarded: false,
       error: err.message || String(err),
+      liveAttempted: live,
     };
   }
 }

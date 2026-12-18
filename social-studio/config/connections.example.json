@@ -33,7 +33,8 @@
     "enabled": false,
     "baseUrl": "http://127.0.0.1:8787",
     "sharedToken": "change-me-local-only",
-    "note": "Serves HTML + CMD/PS1 + publish API. Approval stays on desktop."
+    "mediaBaseUrl": "",
+    "note": "Portal + publish API. Live when server config dryRun=false + tokens + mediaBaseUrl HTTPS. Approval stays on desktop."
   },
   "driveSync": {
     "enabled": false,

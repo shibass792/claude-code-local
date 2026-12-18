@@ -14,6 +14,7 @@ social-studio/output/
 social-studio/config/connections.json
 social-studio/publish-server/config.json
 social-studio/publish-server/publish-log.json
+social-studio/publish-server/media-staging/
 social-studio/data/shibass-local.sqlite
 social-studio/sql/local-dump.sql
 social-studio/*.log

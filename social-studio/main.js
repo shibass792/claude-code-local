@@ -119,8 +119,10 @@ ipcMain.handle('approval:reject', async (_event, campaignId) => {
 
 ipcMain.handle('approval:approve-and-publish', async (_event, campaignData) => {
   try {
-    const result = await approvalEngine.publishCampaign(campaignData, { dryRun: true });
-    notify('ShiBass — הפרסום נרשם', `קמפיין ${campaignData.id} · ${campaignData.platforms.join(', ')}`);
+    // dryRun auto: live when publish-server reports liveReady, else local dry-run
+    const result = await approvalEngine.publishCampaign(campaignData, {});
+    const label = result.dryRun === false ? 'פרסום חי' : 'נרשם (dry-run)';
+    notify(`ShiBass — ${label}`, `קמפיין ${campaignData.id} · ${campaignData.platforms.join(', ')}`);
     return result;
   } catch (error) {
     return { success: false, error: error.message };

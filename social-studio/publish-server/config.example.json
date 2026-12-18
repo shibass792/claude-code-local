@@ -3,11 +3,13 @@
   "port": 8787,
   "sharedToken": "change-me-local-only",
   "dryRun": true,
+  "mediaBaseUrl": "",
   "serveStatic": true,
-  "note": "Serves HTML+CMD/PS1. SQL stays local or Drive Desktop. Approval stays on desktop.",
+  "note": "Live: dryRun=false + mediaBaseUrl=https://YOUR-TUNNEL (cloudflared/ngrok) + platform tokens. mediaBaseUrl must reach GET /media/:token/:file on this server.",
   "instagram": {
     "accessToken": "",
-    "pageId": ""
+    "pageId": "",
+    "igUserId": ""
   },
   "facebook": {
     "accessToken": "",

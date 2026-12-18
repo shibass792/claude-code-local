@@ -12,6 +12,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { resolveMediaFile } = require('./lib/media');
+const { runLivePublish } = require('./lib/live-publish');
 
 const ROOT = path.join(__dirname);
 const STUDIO_ROOT = path.join(__dirname, '..');
@@ -57,9 +59,10 @@ function defaultConfig() {
     port: 8787,
     sharedToken: 'change-me-local-only',
     dryRun: true,
+    mediaBaseUrl: '',
     serveStatic: true,
-    note: 'HTML/CMD/PS1 from server. SQL stays local or Drive Desktop until hosting is purchased.',
-    instagram: { accessToken: '', pageId: '' },
+    note: 'HTML/CMD/PS1 from server. SQL stays local or Drive Desktop until hosting is purchased. Live publish needs dryRun:false + tokens + mediaBaseUrl HTTPS.',
+    instagram: { accessToken: '', pageId: '', igUserId: '' },
     facebook: { accessToken: '', pageId: '' },
     tiktok: { accessToken: '', openId: '' },
   };
@@ -188,54 +191,107 @@ async function handlePublish(req, res, cfg) {
 
   const dryRun = cfg.dryRun !== false;
   const jobId = `pub_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
-  const urls = {};
-  for (const platform of body.platforms) {
-    urls[platform] = dryRun
-      ? `https://${platform}.com/shibass/server-dry/${body.campaign.id}`
-      : null;
-  }
+  const receivedAt = new Date().toISOString();
 
-  const result = {
-    ok: true,
-    jobId,
-    dryRun,
-    receivedAt: new Date().toISOString(),
-    campaignId: body.campaign.id,
-    platforms: body.platforms,
-    urls,
-    note: dryRun
-      ? 'dry-run בשרת — לא נשלח ל-Meta/TikTok. שים dryRun:false + טוקנים ב-publish-server/config.json לפרסום חי.'
-      : 'מצב חי — וויירו כאן קריאות Graph/TikTok (עדיין לא מחוברות בסקאפולד).',
-  };
+  let result;
+  if (dryRun) {
+    const urls = {};
+    for (const platform of body.platforms) {
+      urls[platform] = `https://${platform}.com/shibass/server-dry/${body.campaign.id}`;
+    }
+    result = {
+      ok: true,
+      jobId,
+      dryRun: true,
+      mode: 'dry-run',
+      receivedAt,
+      campaignId: body.campaign.id,
+      platforms: body.platforms,
+      urls,
+      note: 'dry-run בשרת — לא נשלח ל-Meta/TikTok. שים dryRun:false + טוקנים + mediaBaseUrl (HTTPS) ב-publish-server/config.json לפרסום חי.',
+    };
+  } else {
+    try {
+      const live = await runLivePublish(body, cfg, jobId);
+      result = {
+        ...live,
+        receivedAt,
+        campaignId: body.campaign.id,
+        platforms: body.platforms,
+      };
+    } catch (err) {
+      result = {
+        ok: false,
+        jobId,
+        dryRun: false,
+        mode: 'live',
+        receivedAt,
+        campaignId: body.campaign.id,
+        platforms: body.platforms,
+        urls: {},
+        error: err.message || String(err),
+      };
+    }
+  }
 
   appendLog({
     jobId,
     campaignId: body.campaign.id,
     platforms: body.platforms,
-    dryRun,
+    dryRun: result.dryRun !== false,
+    mode: result.mode,
+    ok: result.ok,
     approvedAt: body.approvedAt,
-    at: result.receivedAt,
+    urls: result.urls,
+    error: result.error,
+    at: receivedAt,
   });
 
-  return sendJson(res, 200, result);
+  return sendJson(res, result.ok ? 200 : 502, result);
+}
+
+function handleMedia(req, res, url) {
+  // GET /media/:token/:fileName — public fetch for Meta/TikTok (via tunnel HTTPS)
+  const parts = url.pathname.split('/').filter(Boolean);
+  if (parts.length !== 3 || parts[0] !== 'media') {
+    return sendJson(res, 404, { ok: false, error: 'Not found' });
+  }
+  const token = parts[1];
+  const fileName = parts[2];
+  const filePath = resolveMediaFile(token, fileName);
+  if (!filePath) {
+    return sendJson(res, 404, { ok: false, error: 'Media not found' });
+  }
+  return sendFile(res, filePath);
 }
 
 function handleHealth(_req, res, cfg) {
+  const liveReady = Boolean(
+    cfg.dryRun === false &&
+      cfg.mediaBaseUrl &&
+      /^https:\/\//i.test(cfg.mediaBaseUrl) &&
+      ((cfg.instagram?.accessToken && (cfg.instagram?.pageId || cfg.instagram?.igUserId)) ||
+        (cfg.facebook?.accessToken && cfg.facebook?.pageId) ||
+        cfg.tiktok?.accessToken)
+  );
   return sendJson(res, 200, {
     ok: true,
     service: 'shibass-publish-server',
     role: 'portal+publish',
     approval: 'desktop-panel-only',
     dryRun: cfg.dryRun !== false,
+    liveReady,
+    mediaBaseUrlConfigured: Boolean(cfg.mediaBaseUrl),
     host: cfg.host,
     port: cfg.port,
-    serves: ['HTML portal', 'CMD/PS1 downloads', 'studio UI read-only', 'schema.sql copy'],
+    serves: ['HTML portal', 'CMD/PS1 downloads', 'studio UI read-only', 'schema.sql copy', 'staged media'],
     sqlPolicy: 'local_or_google_drive_until_hosting',
     contents: [
       'GET /',
       'GET /studio/',
       'GET /downloads/*',
       'GET /sql/schema.sql',
+      'GET /media/:token/:file',
       'GET /v1/health',
       'POST /v1/publish',
     ],
@@ -301,6 +357,9 @@ function createServer(cfg) {
     if (req.method === 'POST' && url.pathname === '/v1/publish') {
       return handlePublish(req, res, cfg);
     }
+    if (req.method === 'GET' && url.pathname.startsWith('/media/')) {
+      return handleMedia(req, res, url);
+    }
 
     if (req.method === 'GET' && cfg.serveStatic !== false) {
       const handled = handleStatic(req, res, url);
@@ -310,7 +369,15 @@ function createServer(cfg) {
     if (req.method === 'GET' && (url.pathname === '/v1' || url.pathname === '/api')) {
       return sendJson(res, 200, {
         service: 'shibass-publish-server',
-        endpoints: ['GET /', 'GET /studio/', 'GET /downloads/*', 'GET /sql/schema.sql', 'GET /v1/health', 'POST /v1/publish'],
+        endpoints: [
+          'GET /',
+          'GET /studio/',
+          'GET /downloads/*',
+          'GET /sql/schema.sql',
+          'GET /media/:token/:file',
+          'GET /v1/health',
+          'POST /v1/publish',
+        ],
       });
     }
 

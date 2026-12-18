@@ -188,12 +188,14 @@ const ARCHITECTURE = Object.freeze({
       runsOn: RUNS.PUBLISH_SERVER,
       runsOnHe: 'שרת מקומי (פורטל + פרסום)',
       moveHint: 'server',
-      moveHintHe: 'HTML/CMD/PS1 + publish API',
+      moveHintHe: 'HTML/CMD/PS1 + publish API + live Meta/TikTok',
       contents: [
         'GET / פורטל HTML',
         'GET /downloads/*.cmd|ps1',
         'GET /studio/ תצוגה',
-        'POST /v1/publish',
+        'GET /media/:token/:file',
+        'POST /v1/publish (dry-run או חי)',
+        'Meta Reels + TikTok inbox',
       ],
     },
     localSql: {
