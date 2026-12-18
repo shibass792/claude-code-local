@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-function Write-Step([string]$Message) { Write-Host "[>] $Message" }
+function Show-Step([string]$Message) { Write-Host "[>] $Message" }
 function Write-Ok([string]$Message) { Write-Host "[OK] $Message" -ForegroundColor Green }
 function Write-Warn([string]$Message) { Write-Host "[!] $Message" -ForegroundColor Yellow }
 
@@ -27,7 +27,7 @@ function Install-File {
   param([string]$RelativePath, [string]$Destination)
   Ensure-Directory (Split-Path -Parent $Destination)
   $url = Get-RawUrl $RelativePath
-  Write-Step "Download $RelativePath"
+  Show-Step "Download $RelativePath"
   Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $Destination
   if (-not (Test-Path -LiteralPath $Destination) -or ((Get-Item -LiteralPath $Destination).Length -lt 20)) {
     throw "Download failed or empty: $url"
@@ -36,6 +36,7 @@ function Install-File {
 
 $files = @(
   "routes.js",
+  "cors-origin.js",
   "scan.js",
   "proxy.js",
   "patch-server.js",
@@ -61,7 +62,7 @@ Ensure-Directory $dest
 
 $repoCopy = Join-Path $PSScriptRoot "apply.js"
 if (Test-Path -LiteralPath $repoCopy) {
-  Write-Step "Copying tools from this folder"
+  Show-Step "Copying tools from this folder"
   foreach ($name in $files) {
     $src = Join-Path $PSScriptRoot $name
     if (Test-Path -LiteralPath $src) {
@@ -108,7 +109,7 @@ if (-not (Test-Path -LiteralPath $apply)) {
   throw "apply.js is missing under $dest"
 }
 
-Write-Step "Patching server.js"
+Show-Step "Patching server.js"
 & node $apply $TargetRoot
 if ($LASTEXITCODE -ne 0) {
   throw "apply.js failed with exit $LASTEXITCODE"

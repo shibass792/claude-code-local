@@ -1,8 +1,8 @@
 'use strict';
 
-const http = require('http');
-const crypto = require('crypto');
-const { URL } = require('url');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const { URL } = require('node:url');
 const {
   isAllowedOrigin: originIsAllowed,
   corsHeadersFor: buildCorsHeaders,
@@ -38,8 +38,8 @@ function corsHeadersFor(req) {
 }
 
 function isWriteAuthorized(req) {
-  const authHeader = String(req?.headers?.authorization || '');
-  const match = authHeader.match(/^\s*Bearer\s+(.+)\s*$/i);
+  const trimmedAuth = String(req?.headers?.authorization || '').trim();
+  const match = /^Bearer\s+([^\r\n]+)$/i.exec(trimmedAuth);
   const supplied = match
     ? match[1].trim()
     : String(req?.headers?.['x-os-bridge-token'] || req?.headers?.['x-studio-token'] || '').trim();
@@ -185,11 +185,8 @@ async function localHealth() {
 }
 
 function isLoopbackHttpOrigin(url) {
-  return Boolean(
-    url
-    && url.protocol === 'http:'
-    && (url.hostname === '127.0.0.1' || url.hostname === 'localhost'),
-  );
+  return url?.protocol === 'http:'
+    && (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
 }
 
 function studioProxyUrl(reqUrl) {
@@ -267,11 +264,7 @@ function proxyToStudio(req, res) {
 
   const origin = studioOrigin();
   const target = studioProxyUrl(req.url);
-  if (
-    !target
-    || target.protocol !== 'http:'
-    || (target.hostname !== '127.0.0.1' && target.hostname !== 'localhost')
-  ) {
+  if (!isLoopbackHttpOrigin(target)) {
     sendJson(res, 400, { ok: false, mock: false, error: 'Invalid URL' }, req);
     return;
   }

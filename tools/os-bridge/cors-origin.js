@@ -1,5 +1,32 @@
 'use strict';
 
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+function resolveProtocol(rawProtocol) {
+  if (rawProtocol === 'https:') {
+    return 'https:';
+  }
+  if (rawProtocol === 'http:') {
+    return 'http:';
+  }
+  return null;
+}
+
+function formatLoopbackOrigin(protocol, hostname, rawPort) {
+  if (!rawPort) {
+    return `${protocol}//${hostname}`;
+  }
+  const portMatch = /^\d{1,5}$/.exec(String(rawPort));
+  if (!portMatch) {
+    return null;
+  }
+  const port = Number(portMatch[0]);
+  if (port < 1 || port > 65535) {
+    return null;
+  }
+  return `${protocol}//${hostname}:${portMatch[0]}`;
+}
+
 function safeCorsOrigin(originHeader, extraEnv) {
   if (!originHeader) {
     return null;
@@ -10,31 +37,12 @@ function safeCorsOrigin(originHeader, extraEnv) {
   } catch {
     return null;
   }
-  const protocol = parsed.protocol === 'https:' ? 'https:' : (parsed.protocol === 'http:' ? 'http:' : null);
+  const protocol = resolveProtocol(parsed.protocol);
   if (!protocol) {
     return null;
   }
-  let host = null;
-  if (parsed.hostname === '127.0.0.1') {
-    host = '127.0.0.1';
-  } else if (parsed.hostname === 'localhost') {
-    host = 'localhost';
-  } else if (parsed.hostname === '[::1]') {
-    host = '[::1]';
-  }
-  if (host) {
-    if (!parsed.port) {
-      return `${protocol}//${host}`;
-    }
-    const portMatch = String(parsed.port).match(/^[0-9]{1,5}$/);
-    if (!portMatch) {
-      return null;
-    }
-    const port = Number(portMatch[0]);
-    if (port < 1 || port > 65535) {
-      return null;
-    }
-    return `${protocol}//${host}:${portMatch[0]}`;
+  if (LOOPBACK_HOSTS.has(parsed.hostname)) {
+    return formatLoopbackOrigin(protocol, parsed.hostname, parsed.port);
   }
   const extra = String(extraEnv || '')
     .split(',')

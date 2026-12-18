@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 
-require('dotenv').config({ path: require('path').join(__dirname, 'config/.env') });
+const path = require('node:path');
+require('dotenv').config({ path: path.join(__dirname, 'config/.env') });
 
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
-const { URL } = require('url');
+const http = require('node:http');
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const { URL } = require('node:url');
 const {
   isAllowedOrigin: originIsAllowed,
   corsHeadersFor: buildCorsHeaders,
@@ -130,8 +130,8 @@ function corsHeadersFor(req) {
 }
 
 function isAuthorizedOperator(req) {
-  const authHeader = String(req?.headers?.authorization || '');
-  const match = authHeader.match(/^\s*Bearer\s+(.+)\s*$/i);
+  const trimmedAuth = String(req?.headers?.authorization || '').trim();
+  const match = /^Bearer\s+([^\r\n]+)$/i.exec(trimmedAuth);
   const supplied = match ? match[1].trim() : String(req?.headers?.['x-studio-token'] || '').trim();
   const expected = getOperatorToken();
   if (!supplied || !expected) {
@@ -153,12 +153,30 @@ function sendJson(res, status, payload, req) {
   res.end(body);
 }
 
+function resolveResultOk(obj) {
+  if (obj.ok !== undefined) {
+    return Boolean(obj.ok);
+  }
+  if (obj.success !== undefined) {
+    return Boolean(obj.success);
+  }
+  return true;
+}
+
+function resolveResultStatus(ok, obj, failureStatus) {
+  if (ok) {
+    return 200;
+  }
+  if (Number.isInteger(obj.status) && obj.status >= 400) {
+    return obj.status;
+  }
+  return failureStatus;
+}
+
 function sendResult(res, result, req, failureStatus = 400) {
   const obj = result && typeof result === 'object' ? result : {};
-  const ok = obj.ok !== undefined
-    ? Boolean(obj.ok)
-    : (obj.success !== undefined ? Boolean(obj.success) : true);
-  const status = ok ? 200 : (Number.isInteger(obj.status) && obj.status >= 400 ? obj.status : failureStatus);
+  const ok = resolveResultOk(obj);
+  const status = resolveResultStatus(ok, obj, failureStatus);
   sendJson(res, status, { ...obj, ok }, req);
 }
 
@@ -213,6 +231,213 @@ async function engineStatus() {
   };
 }
 
+const IMPLEMENTED_ROUTES = Object.freeze([
+  '/api/health',
+  '/api/ops/health',
+  '/api/engines',
+  '/api/radar',
+  '/api/radar/scan',
+  '/api/hooks',
+  '/api/render',
+  '/api/approval/pending',
+  '/api/approval/history',
+  '/api/approval/mark-watched',
+  '/api/approval/reject',
+  '/api/approval/publish',
+  '/api/connections',
+  '/api/connections/verify',
+  '/api/music',
+  '/api/music/index',
+  '/api/music/search',
+  '/api/music/scan',
+  '/api/music/stream',
+  '/api/media',
+  '/api/file',
+  '/api/scan',
+  '/api/mcp/status',
+]);
+
+function stripTrailingSlashes(rawPath) {
+  let end = rawPath.length;
+  while (end > 1 && rawPath.codePointAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return rawPath.slice(0, end) || '/';
+}
+
+async function handleApprovalRoutes(pathname, method, req, res) {
+  if (pathname === '/api/approval/pending' && method === 'GET') {
+    sendJson(res, 200, { ok: true, pending: approval.getPendingQueue() }, req);
+    return true;
+  }
+  if (pathname === '/api/approval/history' && method === 'GET') {
+    sendJson(res, 200, { ok: true, history: approval.getPublishHistory() }, req);
+    return true;
+  }
+  if (pathname !== '/api/approval/mark-watched'
+    && pathname !== '/api/approval/reject'
+    && pathname !== '/api/approval/publish') {
+    return false;
+  }
+  if (method !== 'POST') {
+    return false;
+  }
+  if (!isAuthorizedOperator(req)) {
+    sendJson(res, 401, { ok: false, mock: false, error: 'Unauthorized: operator token required' }, req);
+    return true;
+  }
+  const body = await readBody(req);
+  if (pathname === '/api/approval/mark-watched') {
+    const updated = approval.markWatched(body.campaignId);
+    if (!updated) {
+      sendJson(res, 404, { ok: false, mock: false, error: 'Campaign not found' }, req);
+      return true;
+    }
+    sendResult(res, updated, req, 400);
+    return true;
+  }
+  if (pathname === '/api/approval/reject') {
+    sendResult(res, approval.rejectCampaign(body.campaignId), req, 400);
+    return true;
+  }
+  const result = await approval.publishApprovedCampaign(body.campaignId || body.id, {
+    captionHe: body.captionHe,
+    captionEn: body.captionEn,
+    hashtags: body.hashtags,
+    platforms: body.platforms,
+  });
+  sendResult(res, result, req, 400);
+  return true;
+}
+
+function handleStreamRoute(pathname, method, url, req, res) {
+  if (pathname !== '/api/music/stream' && !pathname.startsWith('/api/music/stream/')) {
+    return false;
+  }
+  if (method !== 'GET') {
+    sendJson(res, 405, { ok: false, mock: false, error: 'Use GET' }, req);
+    return true;
+  }
+  let id = '';
+  if (pathname === '/api/music/stream') {
+    id = url.searchParams.get('id') || url.searchParams.get('path') || '';
+  } else {
+    try {
+      id = decodeURIComponent(pathname.slice('/api/music/stream/'.length));
+    } catch {
+      sendJson(res, 400, { ok: false, mock: false, error: 'Invalid track path encoding' }, req);
+      return true;
+    }
+  }
+  const filePath = resolveStreamPath(id);
+  if (!filePath) {
+    sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' }, req);
+    return true;
+  }
+  sendFile(res, filePath, req);
+  return true;
+}
+
+async function handleMusicRoutes(pathname, method, url, req, res) {
+  const isIndexRoute = pathname === '/api/music' || pathname === '/api/music/index' || pathname === '/api/media';
+  if (isIndexRoute && method === 'GET') {
+    sendJson(res, 200, { ok: true, ...library.getIndexStatus() }, req);
+    return true;
+  }
+  if (pathname === '/api/music/search' && method === 'GET') {
+    const tracks = library.searchTracks(url.searchParams.get('q') || '', {
+      limit: Number(url.searchParams.get('limit') || 50),
+      category: url.searchParams.get('category') || undefined,
+    });
+    sendJson(res, 200, { ok: true, tracks }, req);
+    return true;
+  }
+  if (pathname === '/api/music/scan' && method === 'POST') {
+    sendResult(res, await library.scanLibrary(), req, 502);
+    return true;
+  }
+  return handleStreamRoute(pathname, method, url, req, res);
+}
+
+async function handleCoreRoutes(pathname, method, url, req, res) {
+  if ((pathname === '/api/health' || pathname === '/api/ops/health') && method === 'GET') {
+    sendJson(res, 200, { ok: true, mock: false, service: 'shibass-studio-api', port: DEFAULT_PORT }, req);
+    return true;
+  }
+  if (pathname === '/api/engines' && method === 'GET') {
+    sendJson(res, 200, await engineStatus(), req);
+    return true;
+  }
+  if (pathname === '/api/radar' && method === 'GET') {
+    sendJson(res, 200, { ok: true, feed: radar.getRadarFeed() }, req);
+    return true;
+  }
+  if (pathname === '/api/radar/scan' && method === 'POST') {
+    sendResult(res, await radar.scanWatchlist(), req, 502);
+    return true;
+  }
+  if (pathname === '/api/hooks' && method === 'POST') {
+    sendResult(res, await hooks.generateHooks(await readBody(req)), req, 502);
+    return true;
+  }
+  if (pathname === '/api/render' && method === 'POST') {
+    sendResult(res, await approval.createCampaignFromAudio(await readBody(req)), req, 502);
+    return true;
+  }
+  return false;
+}
+
+async function handleUtilityRoutes(pathname, method, url, req, res) {
+  if (pathname === '/api/connections' && method === 'GET') {
+    const verify = url.searchParams.get('verify') === '1';
+    sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify })) }, req);
+    return true;
+  }
+  if (pathname === '/api/connections/verify' && method === 'POST') {
+    sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify: true })) }, req);
+    return true;
+  }
+  if (pathname === '/api/file' && method === 'GET') {
+    const relative = url.searchParams.get('path');
+    const absolute = safeResolve(relative);
+    const exists = Boolean(absolute && fs.existsSync(absolute));
+    sendJson(res, 200, { ok: exists, exists, requested: relative || '' }, req);
+    return true;
+  }
+  if (pathname === '/api/scan' && method === 'GET') {
+    sendJson(res, 200, {
+      ok: true,
+      mock: false,
+      implemented: [...IMPLEMENTED_ROUTES],
+      unavailable: Object.keys(UNAVAILABLE_PREFIXES),
+      outputDir: OUTPUT_DIR,
+    }, req);
+    return true;
+  }
+  if (pathname === '/api/mcp/status' && method === 'GET') {
+    sendJson(res, 200, { ok: true, available: false, reason: 'MCP is not mounted on Studio API' }, req);
+    return true;
+  }
+  return false;
+}
+
+function handleUnavailableRoute(pathname, req, res) {
+  const unavailableKey = Object.keys(UNAVAILABLE_PREFIXES).find((prefix) => (
+    pathname === prefix || pathname.startsWith(`${prefix}/`)
+  ));
+  if (!unavailableKey) {
+    return false;
+  }
+  sendJson(res, 200, {
+    ok: false,
+    available: false,
+    mock: false,
+    error: UNAVAILABLE_PREFIXES[unavailableKey],
+    prefix: unavailableKey,
+  }, req);
+  return true;
+}
+
 async function handle(req, res) {
   const origin = req.headers?.origin;
   if (origin && !isAllowedOrigin(origin)) {
@@ -221,7 +446,7 @@ async function handle(req, res) {
   }
 
   const url = new URL(req.url, 'http://127.0.0.1');
-  const pathname = url.pathname.replace(/\/+$/, '') || '/';
+  const pathname = stripTrailingSlashes(url.pathname);
   const method = String(req.method || 'GET').toUpperCase();
 
   if (method === 'OPTIONS') {
@@ -230,221 +455,14 @@ async function handle(req, res) {
   }
 
   try {
-    if ((pathname === '/api/health' || pathname === '/api/ops/health') && method === 'GET') {
-      sendJson(res, 200, {
-        ok: true,
-        mock: false,
-        service: 'shibass-studio-api',
-        port: DEFAULT_PORT,
-      }, req);
-      return;
+    const handled = (await handleCoreRoutes(pathname, method, url, req, res))
+      || (await handleApprovalRoutes(pathname, method, req, res))
+      || (await handleMusicRoutes(pathname, method, url, req, res))
+      || (await handleUtilityRoutes(pathname, method, url, req, res))
+      || handleUnavailableRoute(pathname, req, res);
+    if (!handled) {
+      sendJson(res, 404, { ok: false, mock: false, error: 'Unknown route' }, req);
     }
-
-    if (pathname === '/api/engines' && method === 'GET') {
-      sendJson(res, 200, await engineStatus(), req);
-      return;
-    }
-
-    if (pathname === '/api/radar' && method === 'GET') {
-      sendJson(res, 200, { ok: true, feed: radar.getRadarFeed() }, req);
-      return;
-    }
-
-    if (pathname === '/api/radar/scan' && method === 'POST') {
-      const result = await radar.scanWatchlist();
-      sendResult(res, result, req, 502);
-      return;
-    }
-
-    if (pathname === '/api/hooks' && method === 'POST') {
-      const body = await readBody(req);
-      const result = await hooks.generateHooks(body);
-      sendResult(res, result, req, 502);
-      return;
-    }
-
-    if (pathname === '/api/render' && method === 'POST') {
-      const body = await readBody(req);
-      const result = await approval.createCampaignFromAudio(body);
-      sendResult(res, result, req, 502);
-      return;
-    }
-
-    if (pathname === '/api/approval/pending' && method === 'GET') {
-      sendJson(res, 200, { ok: true, pending: approval.getPendingQueue() }, req);
-      return;
-    }
-
-    if (pathname === '/api/approval/history' && method === 'GET') {
-      sendJson(res, 200, { ok: true, history: approval.getPublishHistory() }, req);
-      return;
-    }
-
-    if (pathname === '/api/approval/mark-watched' && method === 'POST') {
-      if (!isAuthorizedOperator(req)) {
-        sendJson(res, 401, { ok: false, mock: false, error: 'Unauthorized: operator token required' }, req);
-        return;
-      }
-      const body = await readBody(req);
-      const updated = approval.markWatched(body.campaignId);
-      if (!updated) {
-        sendJson(res, 404, { ok: false, mock: false, error: 'Campaign not found' }, req);
-        return;
-      }
-      sendResult(res, updated, req, 400);
-      return;
-    }
-
-    if (pathname === '/api/approval/reject' && method === 'POST') {
-      if (!isAuthorizedOperator(req)) {
-        sendJson(res, 401, { ok: false, mock: false, error: 'Unauthorized: operator token required' }, req);
-        return;
-      }
-      const body = await readBody(req);
-      const result = approval.rejectCampaign(body.campaignId);
-      sendResult(res, result, req, 400);
-      return;
-    }
-
-    if (pathname === '/api/approval/publish' && method === 'POST') {
-      if (!isAuthorizedOperator(req)) {
-        sendJson(res, 401, { ok: false, mock: false, error: 'Unauthorized: operator token required' }, req);
-        return;
-      }
-      const body = await readBody(req);
-      const result = await approval.publishApprovedCampaign(body.campaignId || body.id, {
-        captionHe: body.captionHe,
-        captionEn: body.captionEn,
-        hashtags: body.hashtags,
-        platforms: body.platforms,
-      });
-      sendResult(res, result, req, 400);
-      return;
-    }
-
-    if (pathname === '/api/connections' && method === 'GET') {
-      const verify = url.searchParams.get('verify') === '1';
-      sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify })) }, req);
-      return;
-    }
-
-    if (pathname === '/api/connections/verify' && method === 'POST') {
-      sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify: true })) }, req);
-      return;
-    }
-
-    if ((pathname === '/api/music' || pathname === '/api/music/index' || pathname === '/api/media') && method === 'GET') {
-      sendJson(res, 200, { ok: true, ...library.getIndexStatus() }, req);
-      return;
-    }
-
-    if (pathname === '/api/music/search' && method === 'GET') {
-      const tracks = library.searchTracks(url.searchParams.get('q') || '', {
-        limit: Number(url.searchParams.get('limit') || 50),
-        category: url.searchParams.get('category') || undefined,
-      });
-      sendJson(res, 200, { ok: true, tracks }, req);
-      return;
-    }
-
-    if (pathname === '/api/music/scan' && method === 'POST') {
-      const result = await library.scanLibrary();
-      sendResult(res, result, req, 502);
-      return;
-    }
-
-    if (pathname === '/api/music/stream' || pathname.startsWith('/api/music/stream/')) {
-      if (method !== 'GET') {
-        sendJson(res, 405, { ok: false, mock: false, error: 'Use GET' }, req);
-        return;
-      }
-      let id;
-      if (pathname === '/api/music/stream') {
-        id = url.searchParams.get('id') || url.searchParams.get('path') || '';
-      } else {
-        try {
-          id = decodeURIComponent(pathname.slice('/api/music/stream/'.length));
-        } catch {
-          sendJson(res, 400, { ok: false, mock: false, error: 'Invalid track path encoding' }, req);
-          return;
-        }
-      }
-      const filePath = resolveStreamPath(id);
-      if (!filePath) {
-        sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' }, req);
-        return;
-      }
-      sendFile(res, filePath, req);
-      return;
-    }
-
-    if (pathname === '/api/file' && method === 'GET') {
-      const relative = url.searchParams.get('path');
-      const absolute = safeResolve(relative);
-      const exists = Boolean(absolute && fs.existsSync(absolute));
-      sendJson(res, 200, {
-        ok: exists,
-        exists,
-        requested: relative || '',
-      }, req);
-      return;
-    }
-
-    if (pathname === '/api/scan' && method === 'GET') {
-      sendJson(res, 200, {
-        ok: true,
-        mock: false,
-        implemented: [
-          '/api/health',
-          '/api/ops/health',
-          '/api/engines',
-          '/api/radar',
-          '/api/radar/scan',
-          '/api/hooks',
-          '/api/render',
-          '/api/approval/pending',
-          '/api/approval/history',
-          '/api/approval/mark-watched',
-          '/api/approval/reject',
-          '/api/approval/publish',
-          '/api/connections',
-          '/api/connections/verify',
-          '/api/music',
-          '/api/music/index',
-          '/api/music/search',
-          '/api/music/scan',
-          '/api/music/stream',
-          '/api/media',
-          '/api/file',
-          '/api/scan',
-          '/api/mcp/status',
-        ],
-        unavailable: Object.keys(UNAVAILABLE_PREFIXES),
-        outputDir: OUTPUT_DIR,
-      }, req);
-      return;
-    }
-
-    if (pathname === '/api/mcp/status' && method === 'GET') {
-      sendJson(res, 200, { ok: true, available: false, reason: 'MCP is not mounted on Studio API' }, req);
-      return;
-    }
-
-    const unavailableKey = Object.keys(UNAVAILABLE_PREFIXES).find((prefix) => (
-      pathname === prefix || pathname.startsWith(`${prefix}/`)
-    ));
-    if (unavailableKey) {
-      sendJson(res, 200, {
-        ok: false,
-        available: false,
-        mock: false,
-        error: UNAVAILABLE_PREFIXES[unavailableKey],
-        prefix: unavailableKey,
-      }, req);
-      return;
-    }
-
-    sendJson(res, 404, { ok: false, mock: false, error: 'Unknown route' }, req);
   } catch (error) {
     sendJson(res, 500, { ok: false, mock: false, error: error.message }, req);
   }

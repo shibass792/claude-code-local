@@ -30,12 +30,13 @@ function Ensure-File([string]$RelativePath, [string]$Destination) {
     return
   }
   $url = Get-RawUrl $RelativePath
-  Write-Host ("[scan] download " + $RelativePath)
+  Write-Output ("[scan] download " + $RelativePath)
   Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $Destination
 }
 
 $bridgeDir = Join-Path $Root "tools\os-bridge"
 Ensure-File "tools/os-bridge/routes.js" (Join-Path $bridgeDir "routes.js")
+Ensure-File "tools/os-bridge/cors-origin.js" (Join-Path $bridgeDir "cors-origin.js")
 Ensure-File "tools/os-bridge/scan.js" (Join-Path $bridgeDir "scan.js")
 Ensure-File "tools/os-bridge/proxy.js" (Join-Path $bridgeDir "proxy.js")
 

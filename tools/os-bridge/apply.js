@@ -1,7 +1,7 @@
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 const { patchServerFile, findServerJs, HEALTH_PATH } = require('./patch-server');
 
 const STANDALONE_MARKER = 'shibass-os-bridge-standalone';
@@ -46,8 +46,8 @@ function applyOsBridge(primaryRoot) {
     root: path.resolve(primaryRoot),
     servers: [],
     restart: [
-      'Start or restart H:\\shibass-ai\\START-OS-SERVER.cmd (port 4000).',
-      'Start H:\\shibass-ai\\START-STUDIO-API.cmd (port 4052).',
+      String.raw`Start or restart H:\shibass-ai\START-OS-SERVER.cmd (port 4000).`,
+      String.raw`Start H:\shibass-ai\START-STUDIO-API.cmd (port 4052).`,
       'Then run Scan.ps1. Studio /api paths on 4000 should no longer OPTIONS-404.',
     ],
   };

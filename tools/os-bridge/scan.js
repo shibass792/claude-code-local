@@ -1,9 +1,9 @@
 'use strict';
 
-const fs = require('fs');
-const http = require('http');
-const path = require('path');
-const { URL } = require('url');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const { URL } = require('node:url');
 const { classifyPath, STUDIO_PREFIXES, LOCAL_OS_PATHS } = require('./routes');
 
 const ALWAYS_SKIP_DIRS = new Set([
@@ -42,7 +42,7 @@ const SKIP_FILES = new Set([
 const EXTRACT_PATTERNS = [
   /(?:\bfetch|axios\.(?:get|post|put|delete|patch))\s*\(\s*[`'"](?:window\.__getApiBase\(\)\s*\+\s*)?(\/api\/[^`'"]+)/g,
   /json\(\s*['"](?:GET|POST|PUT|DELETE)['"]\s*,\s*[`'"](\/api\/[^`'"]+)/g,
-  /['"`](\/api\/[A-Za-z0-9_\-\/\${}]+)['"`]/g,
+  /['"`](\/api\/[A-Za-z0-9_\-/${}]+)['"`]/g,
 ];
 
 function normalizeEndpoint(raw) {
@@ -53,7 +53,11 @@ function normalizeEndpoint(raw) {
   value = value.replace(/\$\{[^}]+\}/g, '');
   value = value.replace(/\/{2,}/g, '/');
   if (value.length > 1 && value.endsWith('/') && !value.endsWith('jobs/')) {
-    value = value.replace(/\/+$/, '');
+    let end = value.length;
+    while (end > 1 && value.codePointAt(end - 1) === 47) {
+      end -= 1;
+    }
+    value = value.slice(0, end);
   }
   return value;
 }
@@ -83,7 +87,7 @@ function shouldSkipDir(name, depth = 0) {
 
 function shouldSkipFile(fullPath) {
   const base = path.basename(fullPath);
-  if (SKIP_FILES.has(base) && fullPath.replace(/\\/g, '/').includes('/os-bridge/')) {
+  if (SKIP_FILES.has(base) && fullPath.replaceAll('\\', '/').includes('/os-bridge/')) {
     return true;
   }
   const ext = path.extname(base).toLowerCase();
@@ -154,7 +158,7 @@ function collectEndpoints(root, options = {}) {
         ...classifyPath(endpoint),
         files: [],
       };
-      const relative = path.relative(root, filePath).replace(/\\/g, '/');
+      const relative = path.relative(root, filePath).replaceAll('\\', '/');
       if (!row.files.includes(relative)) {
         row.files.push(relative);
       }
@@ -344,8 +348,8 @@ function summarize(endpoints, live) {
     groups,
     workingOnOs,
     missingOnOs,
-    osDown: Boolean(live && live.os && live.os.down),
-    studioDown: Boolean(live && live.studio && live.studio.down),
+    osDown: Boolean(live?.os?.down),
+    studioDown: Boolean(live?.studio?.down),
   };
 }
 
@@ -471,19 +475,22 @@ module.exports = {
   shouldSkipDir,
 };
 
+async function runCli() {
+  try {
+    const options = parseArgs(process.argv.slice(2));
+    const report = await runScan(options);
+    printReport(report);
+    if (options.out) {
+      fs.mkdirSync(path.dirname(options.out), { recursive: true });
+      fs.writeFileSync(options.out, JSON.stringify(report, null, 2), 'utf8');
+      console.log(`[scan] wrote ${options.out}`);
+    }
+  } catch (error) {
+    console.error(error);
+    process.exit(1);
+  }
+}
+
 if (require.main === module) {
-  const options = parseArgs(process.argv.slice(2));
-  runScan(options)
-    .then((report) => {
-      printReport(report);
-      if (options.out) {
-        fs.mkdirSync(path.dirname(options.out), { recursive: true });
-        fs.writeFileSync(options.out, JSON.stringify(report, null, 2), 'utf8');
-        console.log(`[scan] wrote ${options.out}`);
-      }
-    })
-    .catch((error) => {
-      console.error(error);
-      process.exit(1);
-    });
+  runCli();
 }

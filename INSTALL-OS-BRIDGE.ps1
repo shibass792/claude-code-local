@@ -6,7 +6,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$expectedSha256 = "8f86c972a25c0944ac91012b88035b47091f082127fd1dfcbf732c1981758612"
+$expectedSha256 = "827886282f259ca74db3a5cd0f8da2f03ccc0360f02e5f9bd040e201d68fb1ce"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $nested = Join-Path $here "tools\os-bridge\Patch-OsBridge.ps1"
 

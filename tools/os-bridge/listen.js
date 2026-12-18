@@ -1,6 +1,6 @@
 'use strict';
 
-const http = require('http');
+const http = require('node:http');
 const { sendJson, sendCors204, tryHandleOsBridge, isAllowedOrigin } = require('./proxy');
 const { pathnameOf } = require('./routes');
 
@@ -65,9 +65,15 @@ module.exports = {
   listenOsBridge,
 };
 
-if (require.main === module) {
-  listenOsBridge().catch((error) => {
+async function runCli() {
+  try {
+    await listenOsBridge();
+  } catch (error) {
     console.error(error);
     process.exit(1);
-  });
+  }
+}
+
+if (require.main === module) {
+  runCli();
 }

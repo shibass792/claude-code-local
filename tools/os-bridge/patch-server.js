@@ -1,7 +1,7 @@
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const MARKER = 'shibass-os-bridge-mount';
 const HEALTH_PATH = '/api/os/health';
@@ -33,7 +33,7 @@ function rawSnippet(relRequire) {
 function relativeRequire(serverPath) {
   const serverDir = path.dirname(path.resolve(serverPath));
   const mountPath = path.resolve(__dirname, 'proxy.js');
-  let rel = path.relative(serverDir, mountPath).replace(/\\/g, '/');
+  let rel = path.relative(serverDir, mountPath).replaceAll('\\', '/');
   if (!rel.startsWith('.')) {
     rel = `./${rel}`;
   }
@@ -52,9 +52,29 @@ function insertAfterLine(source, needle, snippet) {
   return `${source.slice(0, endOfLine + 1)}${snippet}${source.slice(endOfLine + 1)}`;
 }
 
+function findOnRequestHandlerIndex(source) {
+  const linePattern = /^[ \t]*(?:async[ \t]+)?function[ \t]+onRequest[ \t]*\(/;
+  let lineStart = 0;
+  while (lineStart < source.length) {
+    const nl = source.indexOf('\n', lineStart);
+    const lineEnd = nl >= 0 ? nl : source.length;
+    if (lineStart > 0) {
+      const line = source.slice(lineStart, lineEnd);
+      if (linePattern.test(line)) {
+        return lineStart - 1;
+      }
+    }
+    if (nl < 0) {
+      break;
+    }
+    lineStart = nl + 1;
+  }
+  return -1;
+}
+
 function patchServerSource(source, serverPath) {
   if (typeof source !== 'string') {
-    throw new Error('server.js source must be a string');
+    throw new TypeError('server.js source must be a string');
   }
   if (source.includes(MARKER) && source.includes(HEALTH_PATH)) {
     return { changed: false, source, reason: 'already patched' };
@@ -69,8 +89,8 @@ function patchServerSource(source, serverPath) {
     return { changed: true, source: afterSbDaw, style: 'after-sb-daw' };
   }
 
-  if (/\bapp\.(get|use|listen)\s*\(/.test(source)) {
-    const listenAt = source.search(/\napp\.listen\s*\(/);
+  if (/\bapp\.(get|use|listen)[ \t]*\(/.test(source)) {
+    const listenAt = source.search(/\napp\.listen[ \t]*\(/);
     if (listenAt >= 0) {
       return {
         changed: true,
@@ -81,7 +101,7 @@ function patchServerSource(source, serverPath) {
     return { changed: true, source: `${source.trimEnd()}\n\n${express}`, style: 'express-append' };
   }
 
-  const handlerAt = source.search(/\n\s*(async\s+)?function\s+onRequest\s*\(/);
+  const handlerAt = findOnRequestHandlerIndex(source);
   if (handlerAt >= 0) {
     const brace = source.indexOf('{', handlerAt);
     if (brace >= 0) {
@@ -93,7 +113,7 @@ function patchServerSource(source, serverPath) {
     }
   }
 
-  const createAt = source.search(/createServer\s*\(\s*(async\s*)?\(\s*req\s*,\s*res\s*\)\s*=>\s*\{/);
+  const createAt = source.search(/createServer\([^)]*\)\s*=>\s*\{/);
   if (createAt >= 0) {
     const brace = source.indexOf('{', createAt);
     return {
