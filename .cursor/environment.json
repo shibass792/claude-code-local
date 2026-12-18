@@ -1,4 +1,5 @@
 {
   "name": "claude-code-local",
-  "install": "bash .cursor/install.sh"
+  "user": "ubuntu",
+  "install": "bash scripts/cloud-agent-install.sh"
 }
