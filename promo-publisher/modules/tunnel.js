@@ -35,28 +35,67 @@ function waitForHealth(url, timeoutMs = 15000) {
 }
 
 function startStaticServer(filePath, port = DEFAULT_PORT) {
-  if (!fs.existsSync(filePath)) {
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    throw new Error(`Media file not found: ${filePath}`);
+  }
+  if (!stat.isFile()) {
     throw new Error(`Media file not found: ${filePath}`);
   }
 
   const fileName = path.basename(filePath);
   const server = http.createServer((req, res) => {
-    if (!req.url || !req.url.includes(fileName)) {
+    let pathname = '';
+    try {
+      const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      pathname = decodeURIComponent(parsed.pathname);
+    } catch {
+      res.writeHead(400);
+      res.end('Invalid URL');
+      return;
+    }
+
+    if (path.posix.basename(pathname) !== fileName) {
       res.writeHead(404);
       res.end('Not found');
       return;
     }
 
     const stream = fs.createReadStream(filePath);
-    res.writeHead(200, { 'Content-Type': 'video/mp4' });
-    stream.pipe(res);
+    stream.once('open', () => {
+      if (res.writableEnded || res.destroyed) {
+        stream.destroy();
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4',
+        'Content-Length': stat.size,
+      });
+      stream.pipe(res);
+    });
+    stream.on('error', (err) => {
+      if (!res.headersSent && !res.writableEnded) {
+        res.writeHead(500);
+        res.end(err.message);
+      } else if (!res.destroyed) {
+        res.destroy(err);
+      }
+    });
+    res.on('close', () => {
+      if (!res.writableEnded && !stream.destroyed) {
+        stream.destroy();
+      }
+    });
   });
 
   return new Promise((resolve, reject) => {
     server.on('error', reject);
     server.listen(port, '127.0.0.1', () => {
+      const address = server.address();
       resolve({
-        localUrl: `http://127.0.0.1:${port}/${fileName}`,
+        localUrl: `http://127.0.0.1:${address.port}/${encodeURIComponent(fileName)}`,
         close: () =>
           new Promise((closeResolve) => {
             server.close(() => closeResolve());
@@ -66,15 +105,28 @@ function startStaticServer(filePath, port = DEFAULT_PORT) {
   });
 }
 
-async function startCloudflared(localUrl) {
+async function startCloudflared(localUrl, { bin = 'cloudflared' } = {}) {
   const token = process.env.CLOUDFLARE_TUNNEL_TOKEN;
   if (!token) {
     return null;
   }
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    const finish = (fn, value) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      fn(value);
+    };
+
     const child = spawn(
-      'cloudflared',
+      bin,
       ['tunnel', '--url', localUrl, '--no-autoupdate'],
       { stdio: ['ignore', 'pipe', 'pipe'] },
     );
@@ -88,17 +140,16 @@ async function startCloudflared(localUrl) {
       stderr += chunk.toString();
     });
 
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       child.kill();
-      reject(new Error('cloudflared did not return a public URL in time'));
+      finish(reject, new Error('cloudflared did not return a public URL in time'));
     }, 20000);
 
     const tryResolve = () => {
       const blob = `${stdout}\n${stderr}`;
       const match = blob.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
       if (match) {
-        clearTimeout(timer);
-        resolve({
+        finish(resolve, {
           publicUrl: match[0],
           close: () => {
             child.kill();
@@ -110,10 +161,14 @@ async function startCloudflared(localUrl) {
 
     child.stdout.on('data', tryResolve);
     child.stderr.on('data', tryResolve);
+    child.on('error', (err) => {
+      finish(reject, err);
+    });
     child.on('exit', (code) => {
       if (code !== 0) {
-        clearTimeout(timer);
-        reject(new Error(`cloudflared exited with code ${code}`));
+        finish(reject, new Error(`cloudflared exited with code ${code}`));
+      } else if (!settled) {
+        finish(reject, new Error('cloudflared exited before publishing a public URL'));
       }
     });
   });
