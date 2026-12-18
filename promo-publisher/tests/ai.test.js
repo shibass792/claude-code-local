@@ -171,3 +171,43 @@ test('HTTP errors from the engine are surfaced, not swallowed', async () => {
     clearAiEnv();
   }
 });
+
+test('getAiConfig normalizes scheme-less and 0.0.0.0 OLLAMA_HOST values', () => {
+  clearAiEnv();
+  try {
+    process.env.OLLAMA_HOST = '127.0.0.1:11434';
+    assert.equal(ai.getAiConfig().baseUrl, 'http://127.0.0.1:11434');
+
+    process.env.OLLAMA_HOST = '0.0.0.0:11434/';
+    assert.equal(ai.getAiConfig().baseUrl, 'http://127.0.0.1:11434');
+  } finally {
+    clearAiEnv();
+  }
+});
+
+test('resolveModel and checkHealth fall back to an installed model when OLLAMA_MODEL is missing', async () => {
+  clearAiEnv();
+  const stub = await startStub((req, res) => {
+    if (req.url === '/api/tags') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ models: [{ name: 'qwen2.5:7b-instruct' }] }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  process.env.OLLAMA_HOST = stub.url;
+  process.env.OLLAMA_MODEL = 'missing-model:latest';
+  try {
+    const chosen = await ai.resolveModel();
+    assert.equal(chosen, 'qwen2.5:7b-instruct');
+
+    const health = await ai.checkHealth();
+    assert.equal(health.ok, true);
+    assert.equal(health.model, 'qwen2.5:7b-instruct');
+    assert.match(health.warning || '', /missing-model:latest/);
+  } finally {
+    await stub.close();
+    clearAiEnv();
+  }
+});

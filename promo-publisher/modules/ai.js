@@ -33,13 +33,22 @@ function stripTrailingSlash(value) {
   return value.slice(0, end);
 }
 
+function normalizeBaseUrl(value, fallback = DEFAULT_OLLAMA_HOST) {
+  const trimmed = String(value ?? '').trim();
+  if (!trimmed) {
+    return fallback;
+  }
+  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  return stripTrailingSlash(withScheme.replace(/:\/\/0\.0\.0\.0(?=:|$|\/)/, '://127.0.0.1'));
+}
+
 function getAiConfig() {
   const openAiBase = process.env.AI_BASE_URL ?? '';
 
   if (openAiBase) {
     return {
       provider: 'openai-compatible',
-      baseUrl: stripTrailingSlash(openAiBase),
+      baseUrl: normalizeBaseUrl(openAiBase, ''),
       apiKey: process.env.AI_API_KEY ?? '',
       model: process.env.AI_MODEL ?? '',
       timeoutMs: Number(process.env.AI_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS),
@@ -48,7 +57,7 @@ function getAiConfig() {
 
   return {
     provider: 'ollama',
-    baseUrl: stripTrailingSlash(process.env.OLLAMA_HOST ?? DEFAULT_OLLAMA_HOST),
+    baseUrl: normalizeBaseUrl(process.env.OLLAMA_HOST, DEFAULT_OLLAMA_HOST),
     apiKey: '',
     model: process.env.OLLAMA_MODEL ?? '',
     timeoutMs: Number(process.env.AI_TIMEOUT_MS ?? DEFAULT_TIMEOUT_MS),
@@ -124,11 +133,21 @@ async function listModels() {
  */
 async function resolveModel() {
   const cfg = getAiConfig();
-  if (cfg.model) {
+  if (cfg.model && cfg.provider !== 'ollama') {
     return cfg.model;
   }
 
   const models = await listModels();
+  if (cfg.model) {
+    if (models.includes(cfg.model) || models.includes(`${cfg.model}:latest`)) {
+      return cfg.model;
+    }
+    if (models.length > 0) {
+      return models[0];
+    }
+    return cfg.model;
+  }
+
   if (!models.length) {
     throw new AiUnavailableError(
       `AI engine at ${cfg.baseUrl} has no models installed. Run: ollama pull llama3.1`,
@@ -142,6 +161,19 @@ async function checkHealth() {
   const cfg = getAiConfig();
   try {
     const models = await listModels();
+    if (cfg.provider === 'ollama' && cfg.model) {
+      const installed = models.includes(cfg.model) || models.includes(`${cfg.model}:latest`);
+      if (!installed && models.length > 0) {
+        return {
+          ok: true,
+          provider: cfg.provider,
+          baseUrl: cfg.baseUrl,
+          model: models[0],
+          models,
+          warning: `Configured model "${cfg.model}" not installed; falling back to "${models[0]}"`,
+        };
+      }
+    }
     return {
       ok: true,
       provider: cfg.provider,
@@ -284,6 +316,7 @@ async function chatJson(options) {
 module.exports = {
   AiUnavailableError,
   DEFAULT_OLLAMA_HOST,
+  normalizeBaseUrl,
   getAiConfig,
   listModels,
   resolveModel,

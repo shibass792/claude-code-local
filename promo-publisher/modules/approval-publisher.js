@@ -64,6 +64,46 @@ function markWatched(campaignId) {
   return queue.find((item) => item.id === campaignId) ?? null;
 }
 
+function getPendingCampaign(campaignId) {
+  if (!campaignId) {
+    return null;
+  }
+  return getPendingQueue().find((item) => item.id === campaignId) ?? null;
+}
+
+const EDITABLE_PUBLISH_FIELDS = Object.freeze(['captionHe', 'captionEn', 'hashtags', 'platforms']);
+
+function mergeApprovedCampaign(queued, updates = {}) {
+  const merged = { ...queued };
+  for (const field of EDITABLE_PUBLISH_FIELDS) {
+    if (updates[field] !== undefined) {
+      merged[field] = updates[field];
+    }
+  }
+  merged.id = queued.id;
+  merged.watched = true;
+  merged.videoPath = queued.videoPath;
+  return merged;
+}
+
+/**
+ * HTTP/API publish path: only a campaign already in the pending queue with
+ * watched=true can be published. Callers cannot set watched or swap videoPath.
+ */
+async function publishApprovedCampaign(campaignId, updates = {}, options = {}) {
+  const queued = getPendingCampaign(campaignId);
+  if (!queued) {
+    return { success: false, error: 'Campaign not in pending queue' };
+  }
+  if (!queued.watched) {
+    return {
+      success: false,
+      error: 'יש לצפות בסרטון לפחות פעם אחת לפני פרסום',
+    };
+  }
+  return publishCampaign(mergeApprovedCampaign(queued, updates), options);
+}
+
 function upsertCampaign(campaign) {
   const queue = getPendingQueue();
   const index = queue.findIndex((item) => item.id === campaign.id);
@@ -433,6 +473,9 @@ module.exports = {
   createCampaignFromAudio,
   rejectCampaign,
   markWatched,
+  getPendingCampaign,
+  mergeApprovedCampaign,
+  publishApprovedCampaign,
   collectUrls,
   publishCampaign,
   getPublishHistory,

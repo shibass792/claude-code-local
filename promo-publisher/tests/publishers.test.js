@@ -132,3 +132,15 @@ test('missing TikTok credentials fail without claiming success', async () => {
     assert.equal(verified.ok, false);
   });
 });
+
+test('formatFacebookPermalink avoids duplicating https://www.facebook.com', () => {
+  assert.equal(
+    meta.formatFacebookPermalink('/page/videos/123'),
+    'https://www.facebook.com/page/videos/123',
+  );
+  assert.equal(
+    meta.formatFacebookPermalink('https://www.facebook.com/page/videos/123'),
+    'https://www.facebook.com/page/videos/123',
+  );
+  assert.equal(meta.formatFacebookPermalink(null), null);
+});
