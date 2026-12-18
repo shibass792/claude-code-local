@@ -139,46 +139,6 @@ function defaultConnectionsConfig() {
   };
 }
 
-function ensureConnectionsConfig() {
-  const examplePath = path.join(CONFIG_DIR, 'connections.example.json');
-  const defaults = defaultConnectionsConfig();
-  if (!fs.existsSync(CONNECTIONS_FILE)) {
-    const seed = fs.existsSync(examplePath)
-      ? { ...defaults, ...readJson(examplePath, {}) }
-      : defaults;
-    writeJson(CONNECTIONS_FILE, seed);
-  } else {
-    let current;
-    try {
-      current = JSON.parse(fs.readFileSync(CONNECTIONS_FILE, 'utf8'));
-    } catch {
-      return defaults;
-    }
-    if (!current || typeof current !== 'object' || Array.isArray(current)) {
-      return defaults;
-    }
-    let changed = false;
-    for (const [key, value] of Object.entries(defaults)) {
-      if (current[key] === undefined) {
-        current[key] = value;
-        changed = true;
-      }
-    }
-    if (changed) writeJson(CONNECTIONS_FILE, current);
-    return current;
-  }
-  if (!fs.existsSync(TOKENS_STUB)) {
-    writeJson(TOKENS_STUB, {
-      _readme: 'Copy values into connections.json. Never commit real tokens.',
-      META_ACCESS_TOKEN: '',
-      META_PAGE_ID: '',
-      TIKTOK_ACCESS_TOKEN: '',
-      TIKTOK_OPEN_ID: '',
-    });
-  }
-  return readJson(CONNECTIONS_FILE, defaults);
-}
-
 function countFiles(dir, ext) {
   if (!fs.existsSync(dir)) return 0;
   return fs.readdirSync(dir).filter((f) => f.endsWith(ext)).length;
@@ -214,37 +174,72 @@ function item({
   });
 }
 
-async function buildHealthReport(options = {}) {
-  const cfg = ensureConnectionsConfig();
-  const watchlist = readJson(path.join(DATA_DIR, 'watchlist.json'), []);
-  const feed = readJson(path.join(DATA_DIR, 'viral-feed.json'), []);
-  const pendingPath = path.join(OUTPUT_DIR, 'pending_campaigns.json');
-  const historyPath = path.join(OUTPUT_DIR, 'publish_history.json');
-  const pending = readJson(pendingPath, []);
-  const history = readJson(historyPath, []);
+function label(condition, whenTrue, whenFalse) {
+  if (condition) return whenTrue;
+  return whenFalse;
+}
 
-  const covers = countFiles(path.join(UI_ASSETS, 'covers'), '.svg');
-  const posters = countFiles(path.join(UI_ASSETS, 'posters'), '.svg');
-  const ffmpegOk = commandExists('ffmpeg');
-  const ffmpegVer = ffmpegOk ? commandVersion('ffmpeg', ['-version']) : null;
-  const cloudflaredOk = commandExists('cloudflared');
-  const ngrokOk = commandExists('ngrok');
-  const ollamaBin = commandExists('ollama');
-  const ollamaProbe = options.skipOllama ? { online: false, models: 0 } : await probeOllama();
-  const publishProbe = options.skipPublishServer
-    ? { online: false, baseUrl: cfg.publishServer?.baseUrl || 'http://127.0.0.1:8787', health: null }
-    : await probePublishServer(cfg.publishServer || {});
+function countsPresent(left, right) {
+  return left > 0 && right > 0;
+}
 
-  const igToken = Boolean(cfg.instagram?.accessToken);
-  const fbToken = Boolean(cfg.facebook?.accessToken);
-  const ttToken = Boolean(cfg.tiktok?.accessToken);
-  const tunnelReady = Boolean(cfg.tunnel?.enabled && (cloudflaredOk || ngrokOk || cfg.tunnel?.binary));
-  const publishServerScaffold = fs.existsSync(path.join(PUBLISH_SERVER_DIR, 'server.js'));
-  const portalHtml = fs.existsSync(path.join(PUBLISH_SERVER_DIR, 'public', 'index.html'));
-  const sqlStatus = localSql.getLocalSqlStatus();
-  const driveStatus = driveSync.getDriveStatus();
+function seedConnectionsFile(defaults) {
+  const examplePath = path.join(CONFIG_DIR, 'connections.example.json');
+  if (!fs.existsSync(examplePath)) return defaults;
+  return { ...defaults, ...readJson(examplePath, {}) };
+}
 
-  const components = [
+function readMergedConnections(defaults) {
+  let current;
+  try {
+    current = JSON.parse(fs.readFileSync(CONNECTIONS_FILE, 'utf8'));
+  } catch {
+    return null;
+  }
+  if (!current || typeof current !== 'object' || Array.isArray(current)) {
+    return null;
+  }
+  let changed = false;
+  for (const [key, value] of Object.entries(defaults)) {
+    if (current[key] === undefined) {
+      current[key] = value;
+      changed = true;
+    }
+  }
+  if (changed) writeJson(CONNECTIONS_FILE, current);
+  return current;
+}
+
+function writeTokensStub() {
+  if (fs.existsSync(TOKENS_STUB)) return;
+  writeJson(TOKENS_STUB, {
+    _readme: 'Copy values into connections.json. Never commit real tokens.',
+    META_ACCESS_TOKEN: '',
+    META_PAGE_ID: '',
+    TIKTOK_ACCESS_TOKEN: '',
+    TIKTOK_OPEN_ID: '',
+  });
+}
+
+function ensureConnectionsConfig() {
+  const defaults = defaultConnectionsConfig();
+  if (!fs.existsSync(CONNECTIONS_FILE)) {
+    writeJson(CONNECTIONS_FILE, seedConnectionsFile(defaults));
+    writeTokensStub();
+    return readJson(CONNECTIONS_FILE, defaults);
+  }
+  const current = readMergedConnections(defaults);
+  if (!current) return defaults;
+  return current;
+}
+
+function localStudioItems({ pending, history, watchlist, feed, covers, posters }) {
+  const pendingCount = pending.filter((campaign) => campaign.status === 'PENDING_APPROVAL').length;
+  const radarOk = countsPresent(watchlist.length, feed.length);
+  const visualsFull = covers >= 7 && posters >= 5;
+  const visualsSome = covers >= 1 && posters >= 1;
+  const configExists = fs.existsSync(CONNECTIONS_FILE);
+  return [
     item({
       id: 'desktop',
       nameHe: 'אפליקציית שולחן עבודה',
@@ -265,7 +260,7 @@ async function buildHealthReport(options = {}) {
       status: STATUS.OK,
       working: true,
       summary: 'עובד',
-      detail: `תור ממתינים: ${pending.filter((c) => c.status === 'PENDING_APPROVAL').length} · היסטוריה: ${history.length}`,
+      detail: `תור ממתינים: ${pendingCount} · היסטוריה: ${history.length}`,
       location: 'social-studio/output/',
       fix: 'אין — המנוע המקומי פעיל גם בלי טוקנים',
       autoFixable: true,
@@ -275,9 +270,9 @@ async function buildHealthReport(options = {}) {
       nameHe: 'רדאר אמנים ונתונים',
       nameEn: 'Radar data files',
       category: 'local',
-      status: watchlist.length && feed.length ? STATUS.OK : STATUS.DOWN,
-      working: Boolean(watchlist.length && feed.length),
-      summary: watchlist.length && feed.length ? 'עובד' : 'חסרים קבצים',
+      status: label(radarOk, STATUS.OK, STATUS.DOWN),
+      working: radarOk,
+      summary: label(radarOk, 'עובד', 'חסרים קבצים'),
       detail: `אמנים: ${watchlist.length} · פוסטים בפיד: ${feed.length}`,
       location: 'social-studio/data/watchlist.json + viral-feed.json',
       fix: 'הרץ תיקון מקומי או שחזר את קבצי ה-JSON',
@@ -288,9 +283,9 @@ async function buildHealthReport(options = {}) {
       nameHe: 'תמונות ופוסטרים',
       nameEn: 'Local visual assets',
       category: 'local',
-      status: covers >= 7 && posters >= 5 ? STATUS.OK : STATUS.WARN,
-      working: covers >= 1 && posters >= 1,
-      summary: covers >= 7 && posters >= 5 ? 'עובד' : 'חלקי',
+      status: label(visualsFull, STATUS.OK, STATUS.WARN),
+      working: visualsSome,
+      summary: label(visualsFull, 'עובד', 'חלקי'),
       detail: `קאברים: ${covers} · פוסטרים: ${posters}`,
       location: 'social-studio/ui/assets/',
       fix: 'הרץ תיקון מקומי ליצירת נכסי SVG חסרים',
@@ -321,13 +316,33 @@ async function buildHealthReport(options = {}) {
       fix: 'אין — זה המצב הבטוח עד חיבור API',
     }),
     item({
+      id: 'config',
+      nameHe: 'קובץ חיבורים',
+      nameEn: 'Connections config',
+      category: 'local',
+      status: label(configExists, STATUS.OK, STATUS.WARN),
+      working: configExists,
+      summary: label(configExists, 'עובד', 'נוצר אוטומטית'),
+      detail: 'סטטוס מוצג מקומית — בלי לחכות לתשובה מהרשת.',
+      location: 'social-studio/config/connections.json',
+      fix: 'לחץ תיקון מקומי ליצירת קובץ ברירת מחדל',
+      autoFixable: true,
+    }),
+  ];
+}
+
+function toolItems({ ffmpegOk, ffmpegVer, ollamaProbe, cfg, driveStatus }) {
+  const ollamaOnline = Boolean(ollamaProbe.online);
+  const driveReady = Boolean(driveStatus.folderExists);
+  return [
+    item({
       id: 'ffmpeg',
       nameHe: 'FFmpeg (עריכה מקומית)',
       nameEn: 'FFmpeg renderer',
       category: 'tools',
-      status: ffmpegOk ? STATUS.OK : STATUS.WARN,
+      status: label(ffmpegOk, STATUS.OK, STATUS.WARN),
       working: ffmpegOk,
-      summary: ffmpegOk ? 'עובד' : 'לא מותקן',
+      summary: label(ffmpegOk, 'עובד', 'לא מותקן'),
       detail: ffmpegVer || 'נדרש לעיבוד וידאו אמיתי (NVENC/CPU). האפליקציה עדיין עובדת בלי זה לטיוטות.',
       location: 'PATH / ffmpeg',
       fix: 'התקן FFmpeg והוסף ל-PATH (Windows: winget install FFmpeg)',
@@ -338,140 +353,227 @@ async function buildHealthReport(options = {}) {
       nameHe: 'Ollama (כיתובי AI מקומי)',
       nameEn: 'Ollama local LLM',
       category: 'tools',
-      status: ollamaProbe.online ? STATUS.OK : STATUS.WARN,
-      working: ollamaProbe.online,
-      summary: ollamaProbe.online ? 'עובד' : 'לא מחובר',
-      detail: ollamaProbe.online
-        ? `שרת מקומי זמין · מודלים: ${ollamaProbe.models}`
-        : `לא חובה. בדיקה ל-${cfg.ollama?.baseUrl || '127.0.0.1:11434'} נכשלה. כיתובי ברירת מחדל עובדים בלעדיו.`,
+      status: label(ollamaOnline, STATUS.OK, STATUS.WARN),
+      working: ollamaOnline,
+      summary: label(ollamaOnline, 'עובד', 'לא מחובר'),
+      detail: ollamaDetail(ollamaProbe, cfg),
       location: cfg.ollama?.baseUrl || 'http://127.0.0.1:11434',
       fix: 'התקן Ollama והרץ ollama serve (אופציונלי)',
-    }),
-    item({
-      id: 'instagram',
-      nameHe: 'Instagram Reels',
-      nameEn: 'Meta Graph — Instagram',
-      category: 'network',
-      status: igToken ? STATUS.WARN : STATUS.BLOCKED,
-      working: false,
-      summary: igToken ? 'טוקן קיים — ממתין לחיבור חי' : 'לא מחובר',
-      detail: igToken
-        ? 'נמצא accessToken ב-config. פרסום חי עדיין לא מופעל (dry-run בלבד).'
-        : 'אין טוקן. אפשר לראות סטטוס ולעבוד מקומית בלי לקבל שום דבר מרשת.',
-      location: 'social-studio/config/connections.json → instagram',
-      fix: 'הדבק META access token + page/ig user id בקובץ החיבורים, ואז הפעל tunnel',
-      requiredForPublish: true,
-    }),
-    item({
-      id: 'facebook',
-      nameHe: 'Facebook',
-      nameEn: 'Meta Graph — Facebook',
-      category: 'network',
-      status: fbToken ? STATUS.WARN : STATUS.BLOCKED,
-      working: false,
-      summary: fbToken ? 'טוקן קיים — ממתין לחיבור חי' : 'לא מחובר',
-      detail: fbToken
-        ? 'נמצא accessToken ב-config. פרסום חי עדיין dry-run.'
-        : 'אין טוקן Meta. הסטודיו ממשיך לעבוד מקומית.',
-      location: 'social-studio/config/connections.json → facebook',
-      fix: 'הוסף accessToken ו-pageId של עמוד הפייסבוק',
-      requiredForPublish: true,
-    }),
-    item({
-      id: 'tiktok',
-      nameHe: 'TikTok',
-      nameEn: 'TikTok Content Posting API',
-      category: 'network',
-      status: ttToken ? STATUS.WARN : STATUS.BLOCKED,
-      working: false,
-      summary: ttToken ? 'טוקן קיים — ממתין לחיבור חי' : 'לא מחובר',
-      detail: ttToken
-        ? 'נמצא accessToken. מומלץ מצב draft-inbox לפני פרסום אוטומטי.'
-        : 'אין טוקן TikTok. dry-run מקומי זמין.',
-      location: 'social-studio/config/connections.json → tiktok',
-      fix: 'הוסף TikTok accessToken + openId',
-      requiredForPublish: true,
-    }),
-    item({
-      id: 'tunnel',
-      nameHe: 'מנהרת HTTPS זמנית',
-      nameEn: 'Temp HTTPS tunnel',
-      category: 'network',
-      status: tunnelReady ? STATUS.WARN : STATUS.BLOCKED,
-      working: false,
-      summary: tunnelReady ? 'כלי מנהרה זמין — לא הופעל' : 'לא מוכן',
-      detail: `cloudflared: ${cloudflaredOk ? 'כן' : 'לא'} · ngrok: ${ngrokOk ? 'כן' : 'לא'} · enabled: ${Boolean(cfg.tunnel?.enabled)}`,
-      location: 'social-studio/config/connections.json → tunnel',
-      fix: 'התקן cloudflared או ngrok; Meta צריך URL ציבורי לקובץ הווידאו',
-      requiredForPublish: true,
-    }),
-    item({
-      id: 'config',
-      nameHe: 'קובץ חיבורים',
-      nameEn: 'Connections config',
-      category: 'local',
-      status: fs.existsSync(CONNECTIONS_FILE) ? STATUS.OK : STATUS.WARN,
-      working: fs.existsSync(CONNECTIONS_FILE),
-      summary: fs.existsSync(CONNECTIONS_FILE) ? 'עובד' : 'נוצר אוטומטית',
-      detail: 'סטטוס מוצג מקומית — בלי לחכות לתשובה מהרשת.',
-      location: 'social-studio/config/connections.json',
-      fix: 'לחץ תיקון מקומי ליצירת קובץ ברירת מחדל',
-      autoFixable: true,
-    }),
-    item({
-      id: 'publishServer',
-      nameHe: 'שרת פורטל + פרסום',
-      nameEn: 'Portal + publish server',
-      category: 'network',
-      status: publishProbe.online
-        ? STATUS.OK
-        : cfg.publishServer?.enabled
-          ? STATUS.WARN
-          : publishServerScaffold
-            ? STATUS.WARN
-            : STATUS.BLOCKED,
-      working: publishProbe.online,
-      summary: publishProbe.online
-        ? 'עובד — HTML/CMD/PS1 מהשרת'
-        : cfg.publishServer?.enabled
-          ? 'מופעל בקונפיג — לא מגיב'
-          : portalHtml
-            ? 'מוכן — הרץ START-SERVER'
-            : 'חסר פורטל',
-      detail: publishProbe.online
-        ? `פורטל ${publishProbe.baseUrl}/ · הורדות /downloads · סטודיו /studio · אישור רק בפאנל`
-        : `START-SERVER.cmd/.ps1 · פורטל HTML=${portalHtml ? 'כן' : 'לא'} · enabled=${Boolean(cfg.publishServer?.enabled)}`,
-      location: 'social-studio/publish-server/',
-      fix: 'הרץ START-SERVER.cmd או npm run publish-server ואז OPEN-PORTAL.cmd',
-      requiredForPublish: false,
-    }),
-    item({
-      id: 'localSql',
-      nameHe: 'SQL מקומי',
-      nameEn: 'Local SQLite',
-      category: 'local',
-      status: sqlStatus.schemaExists && (sqlStatus.dbExists || sqlStatus.sqliteCli) ? STATUS.OK : sqlStatus.schemaExists ? STATUS.WARN : STATUS.DOWN,
-      working: Boolean(sqlStatus.schemaExists),
-      summary: sqlStatus.dbExists ? 'עובד מקומית' : sqlStatus.schemaExists ? 'schema מוכן' : 'חסר schema',
-      detail: `${sqlStatus.noteHe} · sqlite3 CLI: ${sqlStatus.sqliteCli ? 'כן' : 'לא'} · DB: ${sqlStatus.dbExists ? 'קיים' : 'עדיין לא'}`,
-      location: 'social-studio/sql/ + data/shibass-local.sqlite',
-      fix: 'הרץ INIT-LOCAL-SQL.cmd — לא מעלה DB לשרת עד שתקנה אחסון',
-      autoFixable: true,
     }),
     item({
       id: 'driveSync',
       nameHe: 'סנכרון Google Drive',
       nameEn: 'Google Drive Desktop sync',
       category: 'tools',
-      status: driveStatus.folderExists ? STATUS.OK : STATUS.WARN,
-      working: Boolean(driveStatus.folderExists),
-      summary: driveStatus.folderExists ? 'תיקייה מוכנה' : 'אופציונלי',
-      detail: driveStatus.folderExists
-        ? `${driveStatus.noteHe} · קבצים: ${driveStatus.fileCount}`
-        : 'הגדר driveSync.folderPath לתיקיית Google Drive Desktop, או קנה אחסון בהמשך',
+      status: label(driveReady, STATUS.OK, STATUS.WARN),
+      working: driveReady,
+      summary: label(driveReady, 'תיקייה מוכנה', 'אופציונלי'),
+      detail: driveSyncDetail(driveStatus),
       location: 'config/connections.json → driveSync',
       fix: 'מלא folderPath ואז SYNC-DRIVE.cmd',
     }),
+  ];
+}
+
+function ollamaDetail(ollamaProbe, cfg) {
+  if (ollamaProbe.online) {
+    return `שרת מקומי זמין · מודלים: ${ollamaProbe.models}`;
+  }
+  return `לא חובה. בדיקה ל-${cfg.ollama?.baseUrl || '127.0.0.1:11434'} נכשלה. כיתובי ברירת מחדל עובדים בלעדיו.`;
+}
+
+function driveSyncDetail(driveStatus) {
+  if (driveStatus.folderExists) {
+    return `${driveStatus.noteHe} · קבצים: ${driveStatus.fileCount}`;
+  }
+  return 'הגדר driveSync.folderPath לתיקיית Google Drive Desktop, או קנה אחסון בהמשך';
+}
+
+function networkItems({ igToken, fbToken, ttToken, tunnelReady, cloudflaredOk, ngrokOk, cfg }) {
+  return [
+    tokenItem({
+      id: 'instagram',
+      nameHe: 'Instagram Reels',
+      nameEn: 'Meta Graph — Instagram',
+      hasToken: igToken,
+      presentDetail: 'נמצא accessToken ב-config. פרסום חי עדיין לא מופעל (dry-run בלבד).',
+      missingDetail: 'אין טוקן. אפשר לראות סטטוס ולעבוד מקומית בלי לקבל שום דבר מרשת.',
+      location: 'social-studio/config/connections.json → instagram',
+      fix: 'הדבק META access token + page/ig user id בקובץ החיבורים, ואז הפעל tunnel',
+    }),
+    tokenItem({
+      id: 'facebook',
+      nameHe: 'Facebook',
+      nameEn: 'Meta Graph — Facebook',
+      hasToken: fbToken,
+      presentDetail: 'נמצא accessToken ב-config. פרסום חי עדיין dry-run.',
+      missingDetail: 'אין טוקן Meta. הסטודיו ממשיך לעבוד מקומית.',
+      location: 'social-studio/config/connections.json → facebook',
+      fix: 'הוסף accessToken ו-pageId של עמוד הפייסבוק',
+    }),
+    tokenItem({
+      id: 'tiktok',
+      nameHe: 'TikTok',
+      nameEn: 'TikTok Content Posting API',
+      hasToken: ttToken,
+      presentDetail: 'נמצא accessToken. מומלץ מצב draft-inbox לפני פרסום אוטומטי.',
+      missingDetail: 'אין טוקן TikTok. dry-run מקומי זמין.',
+      location: 'social-studio/config/connections.json → tiktok',
+      fix: 'הוסף TikTok accessToken + openId',
+    }),
+    item({
+      id: 'tunnel',
+      nameHe: 'מנהרת HTTPS זמנית',
+      nameEn: 'Temp HTTPS tunnel',
+      category: 'network',
+      status: label(tunnelReady, STATUS.WARN, STATUS.BLOCKED),
+      working: false,
+      summary: label(tunnelReady, 'כלי מנהרה זמין — לא הופעל', 'לא מוכן'),
+      detail: `cloudflared: ${label(cloudflaredOk, 'כן', 'לא')} · ngrok: ${label(ngrokOk, 'כן', 'לא')} · enabled: ${Boolean(cfg.tunnel?.enabled)}`,
+      location: 'social-studio/config/connections.json → tunnel',
+      fix: 'התקן cloudflared או ngrok; Meta צריך URL ציבורי לקובץ הווידאו',
+      requiredForPublish: true,
+    }),
+  ];
+}
+
+function tokenItem({ id, nameHe, nameEn, hasToken, presentDetail, missingDetail, location, fix }) {
+  return item({
+    id,
+    nameHe,
+    nameEn,
+    category: 'network',
+    status: label(hasToken, STATUS.WARN, STATUS.BLOCKED),
+    working: false,
+    summary: label(hasToken, 'טוקן קיים — ממתין לחיבור חי', 'לא מחובר'),
+    detail: label(hasToken, presentDetail, missingDetail),
+    location,
+    fix,
+    requiredForPublish: true,
+  });
+}
+
+function tunnelIsReady(cfg, cloudflaredOk, ngrokOk) {
+  if (!cfg.tunnel?.enabled) return false;
+  if (cloudflaredOk) return true;
+  if (ngrokOk) return true;
+  return Boolean(cfg.tunnel?.binary);
+}
+
+function publishServerStatus(online, enabled, scaffold) {
+  if (online) return STATUS.OK;
+  if (enabled) return STATUS.WARN;
+  if (scaffold) return STATUS.WARN;
+  return STATUS.BLOCKED;
+}
+
+function publishServerSummary(online, enabled, portalHtml) {
+  if (online) return 'עובד — HTML/CMD/PS1 מהשרת';
+  if (enabled) return 'מופעל בקונפיג — לא מגיב';
+  if (portalHtml) return 'מוכן — הרץ START-SERVER';
+  return 'חסר פורטל';
+}
+
+function publishServerDetail(publishProbe, portalHtml, enabled) {
+  if (publishProbe.online) {
+    return `פורטל ${publishProbe.baseUrl}/ · הורדות /downloads · סטודיו /studio · אישור רק בפאנל`;
+  }
+  const portalLabel = label(portalHtml, 'כן', 'לא');
+  return `START-SERVER.cmd/.ps1 · פורטל HTML=${portalLabel} · enabled=${Boolean(enabled)}`;
+}
+
+function publishServerItem(publishProbe, cfg, publishServerScaffold, portalHtml) {
+  const enabled = Boolean(cfg.publishServer?.enabled);
+  const online = Boolean(publishProbe.online);
+  return item({
+    id: 'publishServer',
+    nameHe: 'שרת פורטל + פרסום',
+    nameEn: 'Portal + publish server',
+    category: 'network',
+    status: publishServerStatus(online, enabled, publishServerScaffold),
+    working: online,
+    summary: publishServerSummary(online, enabled, portalHtml),
+    detail: publishServerDetail(publishProbe, portalHtml, enabled),
+    location: 'social-studio/publish-server/',
+    fix: 'הרץ START-SERVER.cmd או npm run publish-server ואז OPEN-PORTAL.cmd',
+    requiredForPublish: false,
+  });
+}
+
+function localSqlLevel(sqlStatus) {
+  if (sqlStatus.schemaExists && (sqlStatus.dbExists || sqlStatus.sqliteCli)) return STATUS.OK;
+  if (sqlStatus.schemaExists) return STATUS.WARN;
+  return STATUS.DOWN;
+}
+
+function localSqlSummary(sqlStatus) {
+  if (sqlStatus.dbExists) return 'עובד מקומית';
+  if (sqlStatus.schemaExists) return 'schema מוכן';
+  return 'חסר schema';
+}
+
+function localSqlItem(sqlStatus) {
+  return item({
+    id: 'localSql',
+    nameHe: 'SQL מקומי',
+    nameEn: 'Local SQLite',
+    category: 'local',
+    status: localSqlLevel(sqlStatus),
+    working: Boolean(sqlStatus.schemaExists),
+    summary: localSqlSummary(sqlStatus),
+    detail: `${sqlStatus.noteHe} · sqlite3 CLI: ${label(sqlStatus.sqliteCli, 'כן', 'לא')} · DB: ${label(sqlStatus.dbExists, 'קיים', 'עדיין לא')}`,
+    location: 'social-studio/sql/ + data/shibass-local.sqlite',
+    fix: 'הרץ INIT-LOCAL-SQL.cmd — לא מעלה DB לשרת עד שתקנה אחסון',
+    autoFixable: true,
+  });
+}
+
+function publishBaseUrl(cfg) {
+  return cfg.publishServer?.baseUrl || 'http://127.0.0.1:8787';
+}
+
+async function buildHealthReport(options = {}) {
+  const cfg = ensureConnectionsConfig();
+  const watchlist = readJson(path.join(DATA_DIR, 'watchlist.json'), []);
+  const feed = readJson(path.join(DATA_DIR, 'viral-feed.json'), []);
+  const pendingPath = path.join(OUTPUT_DIR, 'pending_campaigns.json');
+  const historyPath = path.join(OUTPUT_DIR, 'publish_history.json');
+  const pending = readJson(pendingPath, []);
+  const history = readJson(historyPath, []);
+
+  const covers = countFiles(path.join(UI_ASSETS, 'covers'), '.svg');
+  const posters = countFiles(path.join(UI_ASSETS, 'posters'), '.svg');
+  const ffmpegOk = commandExists('ffmpeg');
+  let ffmpegVer = null;
+  if (ffmpegOk) ffmpegVer = commandVersion('ffmpeg', ['-version']);
+  const cloudflaredOk = commandExists('cloudflared');
+  const ngrokOk = commandExists('ngrok');
+  let ollamaProbe = { online: false, models: 0 };
+  if (!options.skipOllama) ollamaProbe = await probeOllama();
+  let publishProbe = { online: false, baseUrl: publishBaseUrl(cfg), health: null };
+  if (!options.skipPublishServer) publishProbe = await probePublishServer(cfg.publishServer || {});
+
+  const igToken = Boolean(cfg.instagram?.accessToken);
+  const fbToken = Boolean(cfg.facebook?.accessToken);
+  const ttToken = Boolean(cfg.tiktok?.accessToken);
+  const tunnelReady = tunnelIsReady(cfg, cloudflaredOk, ngrokOk);
+  const publishServerScaffold = fs.existsSync(path.join(PUBLISH_SERVER_DIR, 'server.js'));
+  const portalHtml = fs.existsSync(path.join(PUBLISH_SERVER_DIR, 'public', 'index.html'));
+  const sqlStatus = localSql.getLocalSqlStatus();
+  const driveStatus = driveSync.getDriveStatus();
+
+  const studio = localStudioItems({ pending, history, watchlist, feed, covers, posters });
+  const configItem = studio.pop();
+  const tools = toolItems({ ffmpegOk, ffmpegVer, ollamaProbe, cfg, driveStatus });
+  const driveItem = tools.pop();
+  const components = [
+    ...studio,
+    ...tools,
+    ...networkItems({ igToken, fbToken, ttToken, tunnelReady, cloudflaredOk, ngrokOk, cfg }),
+    configItem,
+    publishServerItem(publishProbe, cfg, publishServerScaffold, portalHtml),
+    localSqlItem(sqlStatus),
+    driveItem,
   ];
 
   const working = components.filter((c) => c.status === STATUS.OK).length;

@@ -265,7 +265,7 @@ textarea:focus, input:focus, select:focus {
 .btn.danger { border-color: rgba(255, 93, 122, 0.55); color: var(--danger); }
 .btn.danger:hover { background: rgba(255, 93, 122, 0.08); }
 
-.message { min-height: 1.2em; margin: 0; color: var(--cyan); font-size: 0.92rem; }
+.message { display: block; min-height: 1.2em; margin: 0; color: var(--cyan); font-size: 0.92rem; }
 .message.error { color: var(--danger); }
 .message.ok { color: var(--ok); }
 

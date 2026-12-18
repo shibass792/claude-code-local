@@ -5,9 +5,9 @@
  * Only called AFTER local human approval.
  */
 
-const http = require('http');
-const https = require('https');
-const { URL } = require('url');
+const http = require('node:http');
+const https = require('node:https');
+const { URL } = require('node:url');
 
 function isLoopbackHost(hostname) {
   const host = String(hostname || '').toLowerCase();

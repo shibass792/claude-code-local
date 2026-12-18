@@ -190,6 +190,59 @@ function assertCanPublish(campaign) {
   }
 }
 
+function previewMediaUrl(campaign, dryRun) {
+  if (!dryRun) return null;
+  const tunnelId = crypto.randomBytes(6).toString('hex');
+  return `https://local-tunnel.example/${tunnelId}/${path.basename(campaign.videoPath || 'preview.mp4')}`;
+}
+
+function buildPublishUrls(campaign, dryRun) {
+  const urls = {};
+  for (const platform of campaign.platforms) {
+    urls[platform] = dryRun ? `https://${platform}.com/shibass/mock/${campaign.id}` : null;
+  }
+  return urls;
+}
+
+function applyLiveServerUrls(result, remote) {
+  result.serverUrls = remote.body.urls;
+  if (remote.body.dryRun === false) {
+    Object.assign(result.urls, remote.body.urls);
+    result.dryRun = false;
+    result.mediaUrl = remote.body.mediaUrl;
+  }
+}
+
+function applySuccessfulForward(result, remote) {
+  result.serverJobId = remote.body.jobId;
+  result.serverDryRun = remote.body.dryRun;
+  if (remote.body.urls) applyLiveServerUrls(result, remote);
+  if (remote.body.ok === false) {
+    result.success = false;
+    result.error = remote.body.error || 'פרסום חי בשרת נכשל';
+  }
+}
+
+function applyFailedForward(result, remote) {
+  result.success = false;
+  result.error = remote.body?.error || remote.error || remote.reason || 'שליחה לשרת הפרסום נכשלה';
+  if (remote.body?.jobId) result.serverJobId = remote.body.jobId;
+  if (remote.body?.dryRun === false) {
+    result.dryRun = false;
+    result.serverDryRun = false;
+  }
+  if (remote.body?.urls) result.serverUrls = remote.body.urls;
+}
+
+function applyServerForward(result, remote) {
+  result.serverForward = remote;
+  if (remote.forwarded && remote.body) {
+    applySuccessfulForward(result, remote);
+    return;
+  }
+  applyFailedForward(result, remote);
+}
+
 /**
  * Human-approved publisher. Local dry-run by default; when publish-server
  * reports liveReady, forwards with preferLive and uses server URLs.
@@ -204,17 +257,8 @@ async function publishCampaign(campaignData, options = {}) {
   assertCanPublish(campaign);
 
   const publishedAt = new Date().toISOString();
-  const tunnelId = crypto.randomBytes(6).toString('hex');
-  const temporaryMediaUrl = dryRun
-    ? `https://local-tunnel.example/${tunnelId}/${path.basename(campaign.videoPath || 'preview.mp4')}`
-    : null;
-
-  const urls = {};
-  for (const platform of campaign.platforms) {
-    urls[platform] = dryRun
-      ? `https://${platform}.com/shibass/mock/${campaign.id}`
-      : null;
-  }
+  const temporaryMediaUrl = previewMediaUrl(campaign, dryRun);
+  const urls = buildPublishUrls(campaign, dryRun);
 
   const result = {
     success: true,
@@ -237,37 +281,7 @@ async function publishCampaign(campaignData, options = {}) {
       ...publishServerCfg,
       preferLive: mode.preferLive,
     });
-    result.serverForward = remote;
-    if (remote.forwarded && remote.body) {
-      result.serverJobId = remote.body.jobId;
-      result.serverDryRun = remote.body.dryRun;
-      if (remote.body.urls) {
-        result.serverUrls = remote.body.urls;
-        if (remote.body.dryRun === false) {
-          Object.assign(result.urls, remote.body.urls);
-          result.dryRun = false;
-          result.mediaUrl = remote.body.mediaUrl;
-        }
-      }
-      if (remote.body.ok === false) {
-        result.success = false;
-        result.error = remote.body.error || 'פרסום חי בשרת נכשל';
-      }
-    } else {
-      result.success = false;
-      result.error =
-        remote.body?.error || remote.error || remote.reason || 'שליחה לשרת הפרסום נכשלה';
-      if (remote.body?.jobId) {
-        result.serverJobId = remote.body.jobId;
-      }
-      if (remote.body?.dryRun === false) {
-        result.dryRun = false;
-        result.serverDryRun = false;
-      }
-      if (remote.body?.urls) {
-        result.serverUrls = remote.body.urls;
-      }
-    }
+    applyServerForward(result, remote);
   } else {
     result.serverForward = { forwarded: false, reason: 'publishServer.enabled=false' };
   }

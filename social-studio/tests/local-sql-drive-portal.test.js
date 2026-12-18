@@ -38,8 +38,11 @@ describe('local SQL stays on machine', () => {
     assert.ok(report.architecture.summaryHe.includes('SQL') || report.architecture.rules.some((r) => r.id === 'sql-local-or-drive'));
   });
 
-  it('keeps publish_history idempotent across repeated importJsonIntoSqlite runs', () => {
-    if (!localSql.sqliteAvailable()) return;
+  it('keeps publish_history idempotent across repeated importJsonIntoSqlite runs', (t) => {
+    if (!localSql.sqliteAvailable()) {
+      t.skip('sqlite3 is not available');
+      return;
+    }
     const outputDir = path.join(__dirname, '..', 'output');
     const pendingPath = path.join(outputDir, 'pending_campaigns.json');
     const historyPath = path.join(outputDir, 'publish_history.json');
@@ -95,12 +98,12 @@ describe('local SQL stays on machine', () => {
   });
 
   it('exportDump returns ok:false when sqlite3 is unavailable', () => {
-    const origPath = process.env.PATH;
+    const origBin = process.env.SHIBASS_SQLITE_BIN;
     const dumpExisted = fs.existsSync(localSql.DUMP_PATH);
     const dumpBackup = dumpExisted ? fs.readFileSync(localSql.DUMP_PATH) : null;
     try {
       if (dumpExisted) fs.unlinkSync(localSql.DUMP_PATH);
-      process.env.PATH = '';
+      process.env.SHIBASS_SQLITE_BIN = '';
       assert.equal(localSql.sqliteAvailable(), false);
       const res = localSql.exportDump();
       assert.equal(res.ok, false);
@@ -109,7 +112,8 @@ describe('local SQL stays on machine', () => {
       assert.ok(res.error);
       assert.equal(fs.existsSync(localSql.DUMP_PATH), false);
     } finally {
-      process.env.PATH = origPath;
+      if (origBin === undefined) delete process.env.SHIBASS_SQLITE_BIN;
+      else process.env.SHIBASS_SQLITE_BIN = origBin;
       if (dumpBackup !== null) {
         fs.writeFileSync(localSql.DUMP_PATH, dumpBackup);
       } else if (fs.existsSync(localSql.DUMP_PATH)) {
@@ -118,8 +122,11 @@ describe('local SQL stays on machine', () => {
     }
   });
 
-  it('indexes campaigns.remix_from in schema.sql', () => {
-    if (!localSql.sqliteAvailable()) return;
+  it('indexes campaigns.remix_from in schema.sql', (t) => {
+    if (!localSql.sqliteAvailable()) {
+      t.skip('sqlite3 is not available');
+      return;
+    }
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shibass-schema-'));
     const tmpDb = path.join(tmpDir, 'test.sqlite');
     try {
@@ -145,8 +152,11 @@ describe('local SQL stays on machine', () => {
     }
   });
 
-  it('aborts and rolls back runSql transactions on SQL error via -bail', () => {
-    if (!localSql.sqliteAvailable()) return;
+  it('aborts and rolls back runSql transactions on SQL error via -bail', (t) => {
+    if (!localSql.sqliteAvailable()) {
+      t.skip('sqlite3 is not available');
+      return;
+    }
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shibass-bail-'));
     const tmpDb = path.join(tmpDir, 'bail.sqlite');
     try {

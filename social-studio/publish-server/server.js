@@ -8,10 +8,10 @@
  * - POST /v1/publish only after desktop approval
  */
 
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const { resolveMediaFile } = require('./lib/media');
 const { runLivePublish } = require('./lib/live-publish');
 
@@ -153,7 +153,7 @@ function sendFile(res, filePath, downloadName) {
     return true;
   }
   fs.stat(filePath, (statErr, stat) => {
-    if (statErr || !stat || !stat.isFile()) {
+    if (statErr || !stat?.isFile()) {
       if (!res.headersSent && !res.writableEnded) {
         sendJson(res, 404, { ok: false, error: 'File not found' });
       }
@@ -179,7 +179,7 @@ function sendFile(res, filePath, downloadName) {
     });
     stream.on('error', (err) => {
       if (!res.headersSent && !res.writableEnded) {
-        const status = err && err.code === 'ENOENT' ? 404 : 500;
+        const status = err?.code === 'ENOENT' ? 404 : 500;
         const message = status === 404 ? 'File not found' : err.message || 'File read error';
         sendJson(res, status, { ok: false, error: message });
       } else if (!res.destroyed) {
@@ -242,7 +242,7 @@ function assertApprovedPayload(body) {
   if (!body || typeof body !== 'object') {
     throw new Error('גוף בקשה ריק');
   }
-  if (!body.campaign || !body.campaign.id) {
+  if (!body.campaign?.id) {
     throw new Error('חסר campaign.id');
   }
   if (!body.approvedAt) {
@@ -433,53 +433,67 @@ function handleStatic(req, res, url) {
   return null;
 }
 
+function isServiceIndex(pathname) {
+  return pathname === '/v1' || pathname === '/api';
+}
+
+async function routeApi(req, res, cfg, url) {
+  if (req.method === 'GET' && url.pathname === '/v1/health') {
+    return handleHealth(req, res, cfg);
+  }
+  if (req.method === 'POST' && url.pathname === '/v1/publish') {
+    await handlePublish(req, res, cfg);
+    return undefined;
+  }
+  if (req.method === 'GET' && url.pathname.startsWith('/media/')) {
+    return handleMedia(req, res, url);
+  }
+  return null;
+}
+
+function routePublicGet(req, res, cfg, url) {
+  if (req.method !== 'GET') return null;
+  if (cfg.serveStatic !== false) {
+    const handled = handleStatic(req, res, url);
+    if (handled !== null) return handled;
+  }
+  if (isServiceIndex(url.pathname)) {
+    return sendJson(res, 200, {
+      service: 'shibass-publish-server',
+      endpoints: [
+        'GET /',
+        'GET /studio/',
+        'GET /downloads/*',
+        'GET /sql/schema.sql',
+        'GET /media/:token/:file',
+        'GET /v1/health',
+        'POST /v1/publish',
+      ],
+    });
+  }
+  return null;
+}
+
 function createServer(cfg) {
   return http.createServer(async (req, res) => {
     let url;
     try {
       url = new URL(req.url || '/', `http://${cfg.host}:${cfg.port}`);
     } catch {
-      return sendJson(res, 400, { ok: false, error: 'Invalid request URL' });
+      sendJson(res, 400, { ok: false, error: 'Invalid request URL' });
+      return;
     }
 
     try {
-      if (req.method === 'GET' && url.pathname === '/v1/health') {
-        return handleHealth(req, res, cfg);
-      }
-      if (req.method === 'POST' && url.pathname === '/v1/publish') {
-        await handlePublish(req, res, cfg);
-        return;
-      }
-      if (req.method === 'GET' && url.pathname.startsWith('/media/')) {
-        return handleMedia(req, res, url);
-      }
-
-      if (req.method === 'GET' && cfg.serveStatic !== false) {
-        const handled = handleStatic(req, res, url);
-        if (handled !== null) return handled;
-      }
-
-      if (req.method === 'GET' && (url.pathname === '/v1' || url.pathname === '/api')) {
-        return sendJson(res, 200, {
-          service: 'shibass-publish-server',
-          endpoints: [
-            'GET /',
-            'GET /studio/',
-            'GET /downloads/*',
-            'GET /sql/schema.sql',
-            'GET /media/:token/:file',
-            'GET /v1/health',
-            'POST /v1/publish',
-          ],
-        });
-      }
-
-      return sendJson(res, 404, { ok: false, error: 'Not found' });
+      const apiResult = await routeApi(req, res, cfg, url);
+      if (apiResult !== null) return;
+      const publicResult = routePublicGet(req, res, cfg, url);
+      if (publicResult !== null) return;
+      sendJson(res, 404, { ok: false, error: 'Not found' });
     } catch (err) {
       if (!res.headersSent) {
-        return sendJson(res, 500, { ok: false, error: err.message || 'Internal server error' });
+        sendJson(res, 500, { ok: false, error: err.message || 'Internal server error' });
       }
-      return undefined;
     }
   });
 }

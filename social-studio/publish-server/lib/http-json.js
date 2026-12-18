@@ -1,28 +1,50 @@
 'use strict';
 
-const http = require('http');
-const https = require('https');
-const { URL } = require('url');
+const http = require('node:http');
+const https = require('node:https');
+const { URL } = require('node:url');
+
+function parseRequestUrl(urlString) {
+  let url;
+  try {
+    url = new URL(urlString);
+  } catch (err) {
+    return { error: err };
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return { error: new Error(`Unsupported protocol: ${url.protocol}`) };
+  }
+  return { url };
+}
+
+function appendQuery(url, query) {
+  if (!query || typeof query !== 'object') return;
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === null) continue;
+    url.searchParams.set(key, String(value));
+  }
+}
+
+function encodeJsonPayload(body) {
+  if (body === undefined) return null;
+  if (typeof body === 'string') return body;
+  return JSON.stringify(body);
+}
+
+function requestLibrary(protocol) {
+  if (protocol === 'https:') return https;
+  return http;
+}
 
 function requestJson(method, urlString, { query, body, headers = {}, timeoutMs = 30000 } = {}) {
   return new Promise((resolve, reject) => {
-    let url;
-    try {
-      url = new URL(urlString);
-    } catch (err) {
-      reject(err);
+    const parsed = parseRequestUrl(urlString);
+    if (parsed.error) {
+      reject(parsed.error);
       return;
     }
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-      reject(new Error(`Unsupported protocol: ${url.protocol}`));
-      return;
-    }
-    if (query && typeof query === 'object') {
-      for (const [k, v] of Object.entries(query)) {
-        if (v === undefined || v === null) continue;
-        url.searchParams.set(k, String(v));
-      }
-    }
+    const url = parsed.url;
+    appendQuery(url, query);
 
     let settled = false;
     let deadline = null;
@@ -33,8 +55,8 @@ function requestJson(method, urlString, { query, body, headers = {}, timeoutMs =
       fn(value);
     };
 
-    const lib = url.protocol === 'https:' ? https : http;
-    const payload = body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body);
+    const lib = requestLibrary(url.protocol);
+    const payload = encodeJsonPayload(body);
     const reqHeaders = { ...headers };
     if (payload !== null && !reqHeaders['Content-Type'] && !reqHeaders['content-type']) {
       reqHeaders['Content-Type'] = 'application/json';

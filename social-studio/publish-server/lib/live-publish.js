@@ -36,6 +36,63 @@ async function prepareMediaUrl(payload, cfg, jobId, deps = {}) {
   return { staged, resolved };
 }
 
+function recordPlatformResult(bucket, outcome) {
+  bucket.results.push(outcome.result);
+  if (outcome.url) bucket.urls[outcome.platform] = outcome.url;
+  if (outcome.error) bucket.errors.push(outcome.error);
+}
+
+async function publishGraphPlatform(platform, publishFn, campaign, mediaUrl, platformCfg, deps) {
+  const outcome = await publishFn(campaign, mediaUrl, platformCfg, deps);
+  const recorded = {
+    platform,
+    result: { ...outcome, platform: outcome.platform || platform },
+    url: null,
+    error: null,
+  };
+  if (outcome.ok) recorded.url = outcome.url;
+  else if (!outcome.skipped) recorded.error = `${platform}: ${outcome.error}`;
+  return recorded;
+}
+
+function tiktokInboxUrl(outcome) {
+  if (outcome.publishId) return `tiktok:inbox:${outcome.publishId}`;
+  return 'tiktok:inbox';
+}
+
+async function publishTikTokPlatform(campaign, mediaUrl, cfg, deps, publishTt) {
+  const ttCfg = {
+    accessToken: cfg.tiktok?.accessToken,
+    openId: cfg.tiktok?.openId,
+  };
+  const tt = await publishTt(campaign, mediaUrl, ttCfg, deps);
+  const result = {
+    ...tt,
+    platform: tt.platform || 'tiktok',
+  };
+  if (tt.ok && tt.inbox !== false) result.inbox = true;
+  const recorded = { platform: 'tiktok', result, url: null, error: null };
+  if (tt.ok) recorded.url = tiktokInboxUrl(tt);
+  else if (!tt.skipped) recorded.error = `tiktok: ${tt.error}`;
+  return recorded;
+}
+
+function isInboxResult(row) {
+  if (row.inbox) return true;
+  return row.platform === 'tiktok' && row.ok && !row.skipped;
+}
+
+function livePublishNote(publishedCount, inboxCount) {
+  if (publishedCount > 0 && inboxCount > 0) {
+    return 'פרסום חי הושלם (ובנוסף נשלח ל-inbox ב-TikTok לאישור באפליקציה)';
+  }
+  if (publishedCount > 0) return 'פרסום חי הושלם';
+  if (inboxCount > 0) {
+    return 'הסרטון נשלח ל-inbox ב-TikTok בלבד — לא פורסם עדיין, יש לאשר ולפרסם באפליקציה';
+  }
+  return 'לא פורסם — בדוק טוקנים / mediaBaseUrl / שגיאות';
+}
+
 async function runLivePublish(payload, cfg, jobId, deps = {}) {
   const {
     publishIg = publishInstagramReel,
@@ -45,9 +102,7 @@ async function runLivePublish(payload, cfg, jobId, deps = {}) {
 
   const platforms = normalizePlatforms(payload.platforms);
   const campaign = payload.campaign || {};
-  const results = [];
-  const urls = {};
-  const errors = [];
+  const bucket = { results: [], urls: {}, errors: [] };
 
   const { staged, resolved } = await prepareMediaUrl(payload, cfg, jobId, deps);
   if (!resolved.ok) {
@@ -66,64 +121,47 @@ async function runLivePublish(payload, cfg, jobId, deps = {}) {
   const mediaUrl = resolved.url;
 
   if (wants(platforms, 'instagram')) {
-    const igCfg = {
-      accessToken: cfg.instagram?.accessToken || cfg.meta?.accessToken,
-      igUserId: cfg.instagram?.igUserId,
-      pageId: cfg.instagram?.pageId,
-    };
-    const ig = await publishIg(campaign, mediaUrl, igCfg, deps);
-    results.push({ ...ig, platform: ig.platform || 'instagram' });
-    if (ig.ok) urls.instagram = ig.url;
-    else if (!ig.skipped) errors.push(`instagram: ${ig.error}`);
+    const ig = await publishGraphPlatform(
+      'instagram',
+      publishIg,
+      campaign,
+      mediaUrl,
+      {
+        accessToken: cfg.instagram?.accessToken || cfg.meta?.accessToken,
+        igUserId: cfg.instagram?.igUserId,
+        pageId: cfg.instagram?.pageId,
+      },
+      deps
+    );
+    recordPlatformResult(bucket, ig);
   }
 
   if (wants(platforms, 'facebook')) {
-    const fbCfg = {
-      accessToken: cfg.facebook?.accessToken || cfg.meta?.accessToken,
-      pageId: cfg.facebook?.pageId,
-    };
-    const fb = await publishFb(campaign, mediaUrl, fbCfg, deps);
-    results.push({ ...fb, platform: fb.platform || 'facebook' });
-    if (fb.ok) urls.facebook = fb.url;
-    else if (!fb.skipped) errors.push(`facebook: ${fb.error}`);
+    const fb = await publishGraphPlatform(
+      'facebook',
+      publishFb,
+      campaign,
+      mediaUrl,
+      {
+        accessToken: cfg.facebook?.accessToken || cfg.meta?.accessToken,
+        pageId: cfg.facebook?.pageId,
+      },
+      deps
+    );
+    recordPlatformResult(bucket, fb);
   }
 
   if (wants(platforms, 'tiktok')) {
-    const ttCfg = {
-      accessToken: cfg.tiktok?.accessToken,
-      openId: cfg.tiktok?.openId,
-    };
-    const tt = await publishTt(campaign, mediaUrl, ttCfg, deps);
-    results.push({
-      ...tt,
-      platform: tt.platform || 'tiktok',
-      ...(tt.ok && tt.inbox !== false ? { inbox: true } : {}),
-    });
-    if (tt.ok) {
-      urls.tiktok = tt.publishId
-        ? `tiktok:inbox:${tt.publishId}`
-        : 'tiktok:inbox';
-    } else if (!tt.skipped) {
-      errors.push(`tiktok: ${tt.error}`);
-    }
+    const tt = await publishTikTokPlatform(campaign, mediaUrl, cfg, deps, publishTt);
+    recordPlatformResult(bucket, tt);
   }
 
-  const isInbox = (r) => Boolean(r.inbox || (r.platform === 'tiktok' && r.ok && !r.skipped));
-  const published = results.filter((r) => r.ok && !r.skipped && !isInbox(r));
-  const inboxSent = results.filter((r) => r.ok && !r.skipped && isInbox(r));
-  const attempted = results.filter((r) => !r.skipped);
-  const allAttemptedOk = attempted.length > 0 && attempted.every((r) => r.ok);
-
-  let note;
-  if (published.length > 0 && inboxSent.length > 0) {
-    note = 'פרסום חי הושלם (ובנוסף נשלח ל-inbox ב-TikTok לאישור באפליקציה)';
-  } else if (published.length > 0) {
-    note = 'פרסום חי הושלם';
-  } else if (inboxSent.length > 0) {
-    note = 'הסרטון נשלח ל-inbox ב-TikTok בלבד — לא פורסם עדיין, יש לאשר ולפרסם באפליקציה';
-  } else {
-    note = 'לא פורסם — בדוק טוקנים / mediaBaseUrl / שגיאות';
-  }
+  const { results, urls, errors } = bucket;
+  const published = results.filter((row) => row.ok && !row.skipped && !isInboxResult(row));
+  const inboxSent = results.filter((row) => row.ok && !row.skipped && isInboxResult(row));
+  const attempted = results.filter((row) => !row.skipped);
+  const allAttemptedOk = attempted.length > 0 && attempted.every((row) => row.ok);
+  const note = livePublishNote(published.length, inboxSent.length);
 
   return {
     ok: allAttemptedOk,

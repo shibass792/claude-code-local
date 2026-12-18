@@ -84,7 +84,7 @@ async function markCurrentWatched() {
 }
 
 function toFileUrl(filePath) {
-  const normalized = String(filePath || '').replace(/\\/g, '/');
+  const normalized = String(filePath || '').replaceAll('\\', '/');
   const encoded = normalized
     .split('/')
     .map((part, idx) => (idx === 0 && /^[a-zA-Z]:$/.test(part) ? part : encodeURIComponent(part)))
@@ -562,6 +562,16 @@ async function rejectCurrent() {
   await loadDashboard();
 }
 
+function sqlInitErrorDetail(res) {
+  if (res.imported?.ok === false) {
+    return ` · ${res.imported.error || 'ייבוא נכשל'}`;
+  }
+  if (res.dump?.ok === false) {
+    return ` · ${res.dump.error || 'ייצוא dump נכשל'}`;
+  }
+  return '';
+}
+
 function wireEvents() {
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab, btn));
@@ -581,11 +591,7 @@ function wireEvents() {
     const ok = Boolean(
       res.ensure?.ok && (mode !== 'sqlite' || (res.imported?.ok && res.dump?.ok))
     );
-    const errDetail = res.imported?.ok === false
-      ? ` · ${res.imported.error || 'ייבוא נכשל'}`
-      : res.dump?.ok === false
-        ? ` · ${res.dump.error || 'ייצוא dump נכשל'}`
-        : '';
+    const errDetail = sqlInitErrorDetail(res);
     setMessage(
       $('storage-message'),
       `SQL מקומי: ${mode} · נשאר במחשב עד אחסון · ${res.status?.dbPath || ''}${errDetail}`,

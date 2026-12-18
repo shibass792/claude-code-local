@@ -6,9 +6,8 @@
  * then copy local SQL + JSON data there — or pull back.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { spawnSync } = require('child_process');
+const fs = require('node:fs');
+const path = require('node:path');
 const localSql = require('./local-sql');
 
 const ROOT = path.join(__dirname, '..');
@@ -29,13 +28,13 @@ function defaultDriveConfig() {
   return {
     enabled: false,
     folderPath: '',
-    note: 'Set folderPath to a Google Drive Desktop synced folder, e.g. C:\\Users\\YOU\\Google Drive\\ShiBass-Local',
+    note: String.raw`Set folderPath to a Google Drive Desktop synced folder, e.g. C:\Users\YOU\Google Drive\ShiBass-Local`,
   };
 }
 
 function getDriveConfig() {
   const cfg = readConnections();
-  return { ...defaultDriveConfig(), ...(cfg.driveSync || {}) };
+  return { ...defaultDriveConfig(), ...cfg.driveSync };
 }
 
 function listSyncFiles() {
@@ -141,14 +140,8 @@ function assertPullSource(src, name) {
       throw new Error(`${name} אינו JSON של אובייקט או מערך`);
     }
   }
-  if (name.endsWith('.sqlite') && localSql.sqliteAvailable()) {
-    const checked = spawnSync('sqlite3', [src, 'PRAGMA integrity_check;'], {
-      encoding: 'utf8',
-      timeout: 15000,
-    });
-    if (checked.status !== 0 || (checked.stdout || '').trim() !== 'ok') {
-      throw new Error(`${name} נכשל בבדיקת שלמות SQLite`);
-    }
+  if (name.endsWith('.sqlite')) {
+    localSql.assertSqliteIntegrity(src, name);
   }
 }
 
@@ -162,13 +155,8 @@ function uniqueBackupPath(dest, stamp) {
   return candidate;
 }
 
-function syncFromDrive(options = {}) {
-  const cfg = { ...getDriveConfig(), ...options };
-  if (!cfg.folderPath || !fs.existsSync(cfg.folderPath)) {
-    return { ok: false, error: 'תיקיית Drive לא קיימת' };
-  }
-
-  const map = [
+function drivePullMap() {
+  return [
     { name: 'watchlist.json', dest: path.join(DATA_DIR, 'watchlist.json') },
     { name: 'viral-feed.json', dest: path.join(DATA_DIR, 'viral-feed.json') },
     { name: 'pending_campaigns.json', dest: path.join(OUTPUT_DIR, 'pending_campaigns.json') },
@@ -177,15 +165,58 @@ function syncFromDrive(options = {}) {
     { name: 'local-dump.sql', dest: localSql.DUMP_PATH },
     { name: 'schema.sql', dest: localSql.SCHEMA_PATH },
   ];
+}
 
+function planDrivePull(folderPath, map) {
   const planned = [];
-  try {
-    for (const item of map) {
-      const src = path.join(cfg.folderPath, item.name);
-      if (!fs.existsSync(src)) continue;
-      assertPullSource(src, item.name);
-      planned.push({ ...item, src });
+  for (const item of map) {
+    const src = path.join(folderPath, item.name);
+    if (!fs.existsSync(src)) continue;
+    assertPullSource(src, item.name);
+    planned.push({ ...item, src });
+  }
+  return planned;
+}
+
+function copyPlannedFiles(planned, runStamp, backups, created) {
+  for (const item of planned) {
+    if (fs.existsSync(item.dest)) {
+      const bak = uniqueBackupPath(item.dest, runStamp);
+      fs.copyFileSync(item.dest, bak);
+      backups.push({ dest: item.dest, bak });
+    } else {
+      created.push(item.dest);
     }
+    copyFile(item.src, item.dest);
+  }
+}
+
+function restoreFailedPull(backups, created) {
+  for (const backup of backups) {
+    try {
+      fs.copyFileSync(backup.bak, backup.dest);
+    } catch {
+      // best-effort restore
+    }
+  }
+  for (const dest of created) {
+    try {
+      if (fs.existsSync(dest)) fs.unlinkSync(dest);
+    } catch {
+      // best-effort cleanup
+    }
+  }
+}
+
+function syncFromDrive(options = {}) {
+  const cfg = { ...getDriveConfig(), ...options };
+  if (!cfg.folderPath || !fs.existsSync(cfg.folderPath)) {
+    return { ok: false, error: 'תיקיית Drive לא קיימת' };
+  }
+
+  let planned;
+  try {
+    planned = planDrivePull(cfg.folderPath, drivePullMap());
   } catch (err) {
     return {
       ok: false,
@@ -195,33 +226,11 @@ function syncFromDrive(options = {}) {
 
   const backups = [];
   const created = [];
-  const runStamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const runStamp = new Date().toISOString().replaceAll(':', '-').replaceAll('.', '-');
   try {
-    for (const item of planned) {
-      if (fs.existsSync(item.dest)) {
-        const bak = uniqueBackupPath(item.dest, runStamp);
-        fs.copyFileSync(item.dest, bak);
-        backups.push({ dest: item.dest, bak });
-      } else {
-        created.push(item.dest);
-      }
-      copyFile(item.src, item.dest);
-    }
+    copyPlannedFiles(planned, runStamp, backups, created);
   } catch (err) {
-    for (const backup of backups) {
-      try {
-        fs.copyFileSync(backup.bak, backup.dest);
-      } catch {
-        // best-effort restore
-      }
-    }
-    for (const dest of created) {
-      try {
-        if (fs.existsSync(dest)) fs.unlinkSync(dest);
-      } catch {
-        // best-effort cleanup
-      }
-    }
+    restoreFailedPull(backups, created);
     return {
       ok: false,
       error: `משיכה מ-Drive נכשלה והנתונים המקומיים שוחזרו מהגיבוי: ${err.message || String(err)}`,

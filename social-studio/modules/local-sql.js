@@ -5,9 +5,9 @@
  * Uses system `sqlite3` CLI when available; otherwise keeps JSON + schema.sql only.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { spawnSync } = require('child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const SQL_DIR = path.join(ROOT, 'sql');
@@ -16,9 +16,31 @@ const DATA_DIR = path.join(ROOT, 'data');
 const DB_PATH = path.join(DATA_DIR, 'shibass-local.sqlite');
 const DUMP_PATH = path.join(SQL_DIR, 'local-dump.sql');
 
+function sqliteMissingResult() {
+  const error = new Error('sqlite3 missing');
+  error.code = 'ENOENT';
+  return { status: 1, stdout: '', stderr: 'sqlite3 missing', error };
+}
+
+// Absolute binaries only — never search PATH (writable directories can shadow sqlite3).
+function spawnSqlite(args, options = {}) {
+  if (process.env.SHIBASS_SQLITE_BIN === '') return sqliteMissingResult();
+  const spawnOptions = { ...options, shell: false };
+  if (process.platform === 'win32') {
+    if (fs.existsSync('C:\\Program Files\\sqlite\\sqlite3.exe')) {
+      return spawnSync('C:\\Program Files\\sqlite\\sqlite3.exe', args, spawnOptions);
+    }
+    return spawnSync('C:\\Windows\\System32\\sqlite3.exe', args, spawnOptions);
+  }
+  if (fs.existsSync('/usr/local/bin/sqlite3')) {
+    return spawnSync('/usr/local/bin/sqlite3', args, spawnOptions);
+  }
+  return spawnSync('/usr/bin/sqlite3', args, spawnOptions);
+}
+
 function sqliteAvailable() {
   try {
-    const r = spawnSync('sqlite3', ['-version'], { encoding: 'utf8', timeout: 3000 });
+    const r = spawnSqlite(['-version'], { encoding: 'utf8', timeout: 3000 });
     return r.status === 0;
   } catch {
     return false;
@@ -26,7 +48,7 @@ function sqliteAvailable() {
 }
 
 function runSql(dbPath, sql) {
-  const r = spawnSync('sqlite3', ['-bail', dbPath], {
+  const r = spawnSqlite(['-bail', dbPath], {
     input: `PRAGMA foreign_keys = ON;\n${sql}`,
     encoding: 'utf8',
     timeout: 15000,
@@ -35,6 +57,17 @@ function runSql(dbPath, sql) {
     throw new Error((r.stderr || r.stdout || 'sqlite3 failed').trim());
   }
   return (r.stdout || '').trim();
+}
+
+function assertSqliteIntegrity(src, name) {
+  if (!sqliteAvailable()) return;
+  const checked = spawnSqlite([src, 'PRAGMA integrity_check;'], {
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  if (checked.status !== 0 || (checked.stdout || '').trim() !== 'ok') {
+    throw new Error(`${name} נכשל בבדיקת שלמות SQLite`);
+  }
 }
 
 function ensureLocalDatabase() {
@@ -53,12 +86,8 @@ function ensureLocalDatabase() {
       note: 'sqlite3 לא ב-PATH — נשמר רק schema.sql מקומית עד התקנה / אחסון בענן',
     };
   }
-  if (!fs.existsSync(DB_PATH)) {
-    runSql(DB_PATH, fs.readFileSync(SCHEMA_PATH, 'utf8'));
-  } else {
-    // idempotent apply
-    runSql(DB_PATH, fs.readFileSync(SCHEMA_PATH, 'utf8'));
-  }
+  // Idempotent: schema.sql uses IF NOT EXISTS, so re-applying is the same for a new or existing DB.
+  runSql(DB_PATH, fs.readFileSync(SCHEMA_PATH, 'utf8'));
   return {
     ok: true,
     mode: 'sqlite',
@@ -153,24 +182,7 @@ function importJsonIntoSqlite() {
       )},${sqlQuote(c.publishedAt || '')});`
     );
   }
-  let historySkipped = 0;
-  for (const h of history) {
-    const campaignId = h.campaignId || h.id || '';
-    if (!campaignIds.has(campaignId)) {
-      historySkipped += 1;
-      continue;
-    }
-    const campaignIdSql = sqlQuote(campaignId);
-    const titleSql = sqlQuote(h.title || '');
-    const platformsSql = sqlQuote(JSON.stringify(h.platforms || []));
-    const dryRunVal = h.dryRun === false ? 0 : 1;
-    const urlsSql = sqlQuote(JSON.stringify(h.urls || {}));
-    const publishedAtSql = sqlQuote(h.publishedAt || '');
-    const serverJobIdSql = sqlQuote(h.serverJobId || '');
-    stmts.push(
-      `INSERT INTO publish_history(campaign_id,title,platforms_json,dry_run,urls_json,published_at,server_job_id) SELECT ${campaignIdSql},${titleSql},${platformsSql},${dryRunVal},${urlsSql},${publishedAtSql},${serverJobIdSql} WHERE NOT EXISTS (SELECT 1 FROM publish_history WHERE campaign_id = ${campaignIdSql} AND published_at = ${publishedAtSql} AND COALESCE(server_job_id, '') = ${serverJobIdSql} AND COALESCE(platforms_json, '') = ${platformsSql} AND dry_run = ${dryRunVal} AND COALESCE(urls_json, '') = ${urlsSql});`
-    );
-  }
+  const historySkipped = appendHistoryInserts(stmts, history, campaignIds);
   stmts.push('COMMIT;');
   runSql(DB_PATH, stmts.join('\n'));
   return {
@@ -208,8 +220,35 @@ function readJsonFile(filePath, fallback) {
   }
 }
 
+function historyDryRunValue(entry) {
+  if (entry.dryRun === false) return 0;
+  return 1;
+}
+
+function appendHistoryInserts(stmts, history, campaignIds) {
+  let historySkipped = 0;
+  for (const entry of history) {
+    const campaignId = entry.campaignId || entry.id || '';
+    if (!campaignIds.has(campaignId)) {
+      historySkipped += 1;
+      continue;
+    }
+    const campaignIdSql = sqlQuote(campaignId);
+    const titleSql = sqlQuote(entry.title || '');
+    const platformsSql = sqlQuote(JSON.stringify(entry.platforms || []));
+    const dryRunVal = historyDryRunValue(entry);
+    const urlsSql = sqlQuote(JSON.stringify(entry.urls || {}));
+    const publishedAtSql = sqlQuote(entry.publishedAt || '');
+    const serverJobIdSql = sqlQuote(entry.serverJobId || '');
+    stmts.push(
+      `INSERT INTO publish_history(campaign_id,title,platforms_json,dry_run,urls_json,published_at,server_job_id) SELECT ${campaignIdSql},${titleSql},${platformsSql},${dryRunVal},${urlsSql},${publishedAtSql},${serverJobIdSql} WHERE NOT EXISTS (SELECT 1 FROM publish_history WHERE campaign_id = ${campaignIdSql} AND published_at = ${publishedAtSql} AND COALESCE(server_job_id, '') = ${serverJobIdSql} AND COALESCE(platforms_json, '') = ${platformsSql} AND dry_run = ${dryRunVal} AND COALESCE(urls_json, '') = ${urlsSql});`
+    );
+  }
+  return historySkipped;
+}
+
 function sqlQuote(value) {
-  return `'${String(value ?? '').replace(/'/g, "''")}'`;
+  return `'${String(value ?? '').replaceAll("'", "''")}'`;
 }
 
 function sqlQuoteOrNull(value) {
@@ -243,6 +282,7 @@ module.exports = {
   importJsonIntoSqlite,
   getLocalSqlStatus,
   sqliteAvailable,
+  assertSqliteIntegrity,
   readJsonFile,
   runSql,
 };

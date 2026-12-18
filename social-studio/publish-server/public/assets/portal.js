@@ -41,4 +41,4 @@ async function loadHealth() {
 }
 
 renderDownloads();
-loadHealth();
+void loadHealth();
