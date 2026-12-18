@@ -21,27 +21,51 @@ function getBridgeToken() {
   return process.env.OS_BRIDGE_TOKEN || process.env.STUDIO_API_TOKEN || EPHEMERAL_BRIDGE_TOKEN;
 }
 
-function isAllowedOrigin(origin) {
-  if (!origin) {
-    return false;
+function safeCorsOrigin(originHeader, extraEnv) {
+  if (!originHeader) {
+    return null;
   }
   let parsed;
   try {
-    parsed = new URL(String(origin));
+    parsed = new URL(String(originHeader));
   } catch {
-    return false;
+    return null;
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return false;
+  const protocol = parsed.protocol === 'https:' ? 'https:' : (parsed.protocol === 'http:' ? 'http:' : null);
+  if (!protocol) {
+    return null;
   }
-  if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost' || parsed.hostname === '[::1]') {
-    return true;
+  let host = null;
+  if (parsed.hostname === '127.0.0.1') {
+    host = '127.0.0.1';
+  } else if (parsed.hostname === 'localhost') {
+    host = 'localhost';
+  } else if (parsed.hostname === '[::1]') {
+    host = '[::1]';
   }
-  const extra = String(process.env.OS_BRIDGE_ALLOWED_ORIGINS || '')
+  if (host) {
+    if (!parsed.port) {
+      return `${protocol}//${host}`;
+    }
+    const portMatch = String(parsed.port).match(/^[0-9]{1,5}$/);
+    if (!portMatch) {
+      return null;
+    }
+    const port = Number(portMatch[0]);
+    if (port < 1 || port > 65535) {
+      return null;
+    }
+    return `${protocol}//${host}:${portMatch[0]}`;
+  }
+  const extra = String(extraEnv || '')
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
-  return extra.includes(parsed.origin);
+  return extra.find((item) => item === parsed.origin) || null;
+}
+
+function isAllowedOrigin(origin) {
+  return Boolean(safeCorsOrigin(origin, process.env.OS_BRIDGE_ALLOWED_ORIGINS));
 }
 
 function corsHeadersFor(req) {
@@ -50,9 +74,9 @@ function corsHeadersFor(req) {
     'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Studio-Token,X-Os-Bridge-Token,X-Filename,X-Background-Id',
     Allow: 'GET,POST,PUT,DELETE,OPTIONS',
   };
-  const origin = req?.headers?.origin;
-  if (origin && isAllowedOrigin(origin)) {
-    headers['Access-Control-Allow-Origin'] = origin;
+  const allowed = safeCorsOrigin(req?.headers?.origin, process.env.OS_BRIDGE_ALLOWED_ORIGINS);
+  if (allowed) {
+    headers['Access-Control-Allow-Origin'] = allowed;
     headers.Vary = 'Origin';
   }
   return headers;
