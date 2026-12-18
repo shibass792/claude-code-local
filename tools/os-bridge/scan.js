@@ -26,7 +26,7 @@ const SKIP_FILES = new Set([
 ]);
 
 const EXTRACT_PATTERNS = [
-  /(?:fetch|axios\.(?:get|post|put|delete|patch))\s*\(\s*[`'"](?:window\.__getApiBase\(\)\s*\+\s*)?(\/api\/[^`'"]+)/g,
+  /(?:\bfetch|axios\.(?:get|post|put|delete|patch))\s*\(\s*[`'"](?:window\.__getApiBase\(\)\s*\+\s*)?(\/api\/[^`'"]+)/g,
   /json\(\s*['"](?:GET|POST|PUT|DELETE)['"]\s*,\s*[`'"](\/api\/[^`'"]+)/g,
   /['"`](\/api\/[A-Za-z0-9_\-\/\${}]+)['"`]/g,
 ];
@@ -80,9 +80,10 @@ function walkFiles(root, options = {}) {
   const maxDepth = options.maxDepth ?? 8;
   const maxFiles = options.maxFiles ?? 2000;
   const files = [];
+  let truncated = false;
 
   const visit = (dir, depth) => {
-    if (depth > maxDepth || files.length >= maxFiles) {
+    if (truncated || depth > maxDepth) {
       return;
     }
     let names = [];
@@ -93,6 +94,7 @@ function walkFiles(root, options = {}) {
     }
     for (const name of names) {
       if (files.length >= maxFiles) {
+        truncated = true;
         return;
       }
       if (shouldSkipDir(name)) {
@@ -108,17 +110,21 @@ function walkFiles(root, options = {}) {
       if (stat.isDirectory()) {
         visit(full, depth + 1);
       } else if (!shouldSkipFile(full)) {
+        if (files.length >= maxFiles) {
+          truncated = true;
+          return;
+        }
         files.push(full);
       }
     }
   };
 
   visit(path.resolve(root), 0);
-  return files;
+  return { files, truncated };
 }
 
 function collectEndpoints(root, options = {}) {
-  const files = walkFiles(root, options);
+  const { files, truncated } = walkFiles(root, options);
   const byEndpoint = new Map();
 
   for (const filePath of files) {
@@ -142,7 +148,11 @@ function collectEndpoints(root, options = {}) {
     }
   }
 
-  return [...byEndpoint.values()].sort((a, b) => a.endpoint.localeCompare(b.endpoint));
+  return {
+    endpoints: [...byEndpoint.values()].sort((a, b) => a.endpoint.localeCompare(b.endpoint)),
+    truncated,
+    filesScanned: files.length,
+  };
 }
 
 function requestOnce(origin, pathname, method) {
@@ -154,24 +164,42 @@ function requestOnce(origin, pathname, method) {
       resolve({ origin, pathname, method, status: 0, ok: false, error: error.message, down: true });
       return;
     }
-    const req = http.request({
-      protocol: target.protocol,
-      hostname: target.hostname,
-      port: target.port || 80,
-      path: `${target.pathname}${target.search}`,
-      method,
-      timeout: 2500,
-    }, (res) => {
-      res.resume();
+    if (target.protocol !== 'http:') {
       resolve({
         origin,
         pathname,
         method,
-        status: res.statusCode,
-        ok: res.statusCode !== 404,
-        down: false,
+        status: 0,
+        ok: false,
+        error: `unsupported protocol ${target.protocol}`,
+        down: true,
       });
-    });
+      return;
+    }
+    let req;
+    try {
+      req = http.request({
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port || 80,
+        path: `${target.pathname}${target.search}`,
+        method,
+        timeout: 2500,
+      }, (res) => {
+        res.resume();
+        resolve({
+          origin,
+          pathname,
+          method,
+          status: res.statusCode,
+          ok: res.statusCode !== 404,
+          down: false,
+        });
+      });
+    } catch (error) {
+      resolve({ origin, pathname, method, status: 0, ok: false, error: error.message, down: true });
+      return;
+    }
     req.on('timeout', () => {
       req.destroy();
       resolve({ origin, pathname, method, status: 0, ok: false, error: 'timeout', down: true });
@@ -264,7 +292,8 @@ function buildScanReport(options = {}) {
   const root = path.resolve(options.root || process.cwd());
   const osOrigin = options.osOrigin || 'http://127.0.0.1:4000';
   const studioOriginUrl = options.studioOrigin || 'http://127.0.0.1:4052';
-  const endpoints = collectEndpoints(root, options);
+  const collected = collectEndpoints(root, options);
+  const endpoints = collected.endpoints;
   const report = {
     ok: true,
     mock: false,
@@ -273,6 +302,8 @@ function buildScanReport(options = {}) {
     studioOrigin: studioOriginUrl,
     generatedAt: new Date().toISOString(),
     endpoints,
+    truncated: collected.truncated,
+    filesScanned: collected.filesScanned,
     summary: summarize(endpoints),
     live: null,
     note: [
@@ -329,6 +360,9 @@ function printReport(report) {
   const { summary } = report;
   console.log(`[scan] root=${report.root}`);
   console.log(`[scan] ${summary.counts.total} unique /api paths`);
+  if (report.truncated) {
+    console.log(`[!] File walk truncated after ${report.filesScanned} files. Raise maxFiles.`);
+  }
   console.log(`[scan] studio-proxy (4052 via 4000): ${summary.counts.studioProxy}`);
   console.log(`[scan] local 4000: ${summary.counts.local4000}`);
   console.log(`[scan] ollama (not 4000): ${summary.counts.ollama}`);
@@ -362,12 +396,14 @@ function printReport(report) {
 }
 
 module.exports = {
+  EXTRACT_PATTERNS,
   extractApiPaths,
   normalizeEndpoint,
   collectEndpoints,
   buildScanReport,
   runScan,
   walkFiles,
+  requestOnce,
 };
 
 if (require.main === module) {

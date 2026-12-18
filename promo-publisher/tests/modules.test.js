@@ -149,6 +149,27 @@ test('markWatched flips the gate flag', () => {
   assert.equal(approval.getPendingQueue()[0].watched, true);
 });
 
+test('publishApprovedCampaign ignores a forged watched flag', async () => {
+  writeJson(PENDING_DB, [{
+    id: 'http_gate',
+    title: 'Gate',
+    watched: false,
+    platforms: ['instagram'],
+    videoPath: 'output/renders/x.mp4',
+  }]);
+  const forged = await approval.publishApprovedCampaign('http_gate', {
+    watched: true,
+    platforms: ['instagram'],
+    videoPath: '/etc/passwd',
+  });
+  assert.equal(forged.success, false);
+  assert.match(forged.error, /צפות/);
+
+  const missing = await approval.publishApprovedCampaign('missing', { watched: true });
+  assert.equal(missing.success, false);
+  assert.match(missing.error, /pending queue/);
+});
+
 test('publishCampaign requires the watch gate', async () => {
   const result = await approval.publishCampaign({
     id: 'test_unwatched',

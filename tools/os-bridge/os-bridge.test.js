@@ -7,9 +7,10 @@ const http = require('http');
 const os = require('os');
 const path = require('path');
 const { classifyPath, isStudioProxyPath, STUDIO_PREFIXES } = require('./routes');
-const { extractApiPaths, collectEndpoints, buildScanReport } = require('./scan');
+const crypto = require('crypto');
+const { EXTRACT_PATTERNS, extractApiPaths, collectEndpoints, buildScanReport, walkFiles, requestOnce } = require('./scan');
 const { tryHandleOsBridge } = require('./proxy');
-const { createOsServer } = require('./listen');
+const { createOsServer, listenOsBridge, BIND_HOST } = require('./listen');
 const { patchServerSource, patchServerFile } = require('./patch-server');
 const { applyOsBridge } = require('./apply');
 
@@ -85,11 +86,19 @@ test('extract matches the interactive PowerShell fetch/axios regex plus json()',
   assert.ok(found.includes('/api/render'));
   assert.ok(found.includes('/api/approval/pending'));
   assert.ok(found.includes('/api/music/stream'));
+  const fetchPattern = EXTRACT_PATTERNS[0];
+  fetchPattern.lastIndex = 0;
+  assert.equal(fetchPattern.test("prefetch('/api/fake')"), false);
+  fetchPattern.lastIndex = 0;
+  assert.equal(fetchPattern.test("refetch('/api/fake')"), false);
+  fetchPattern.lastIndex = 0;
+  assert.equal(fetchPattern.test("fetch('/api/radar')"), true);
 });
 
 test('scan classifies promo-publisher UI calls as studio-proxy', () => {
   const root = path.join(__dirname, '..', '..', 'promo-publisher');
-  const rows = collectEndpoints(root);
+  const { endpoints: rows, truncated } = collectEndpoints(root);
+  assert.equal(truncated, false);
   const engines = rows.find((row) => row.endpoint === '/api/engines');
   assert.ok(engines, 'studio-api.js should declare /api/engines');
   assert.equal(engines.kind, 'studio-proxy');
@@ -309,6 +318,81 @@ test('standalone OS listener answers /api/health and OPTIONS for studio prefixes
       process.env.STUDIO_API_ORIGIN = prev;
     }
   }
+});
+
+test('https origins are reported down instead of rejecting the whole scan', async () => {
+  const result = await requestOnce('https://127.0.0.1:4052', '/api/health', 'GET');
+  assert.equal(result.down, true);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /unsupported protocol/);
+});
+
+test('walkFiles reports when maxFiles truncates the walk', () => {
+  const dir = tempDir('scan-trunc-');
+  for (let i = 0; i < 5; i += 1) {
+    fs.writeFileSync(path.join(dir, `file${i}.js`), `fetch('/api/item${i}')\n`);
+  }
+  const walk = walkFiles(dir, { maxFiles: 2, maxDepth: 2 });
+  assert.equal(walk.files.length, 2);
+  assert.equal(walk.truncated, true);
+  const report = buildScanReport({ root: dir, maxFiles: 2 });
+  assert.equal(report.truncated, true);
+  assert.equal(report.filesScanned, 2);
+});
+
+test('OS listener binds loopback only', async () => {
+  assert.equal(BIND_HOST, '127.0.0.1');
+  const server = await listenOsBridge(0);
+  try {
+    const address = server.address();
+    assert.ok(['127.0.0.1', '::1'].includes(address.address), address.address);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('proxy times out when Studio accepts and never responds', async () => {
+  const studio = await listen(() => {});
+  const prevOrigin = process.env.STUDIO_API_ORIGIN;
+  const prevTimeout = process.env.STUDIO_PROXY_TIMEOUT_MS;
+  process.env.STUDIO_API_ORIGIN = `http://127.0.0.1:${studio.address().port}`;
+  process.env.STUDIO_PROXY_TIMEOUT_MS = '200';
+  const osServer = await listen((req, res) => {
+    if (!tryHandleOsBridge(req, res)) {
+      res.writeHead(404);
+      res.end('nope');
+    }
+  });
+  try {
+    const started = Date.now();
+    const proxied = await request(osServer, 'GET', '/api/engines');
+    assert.equal(proxied.status, 504);
+    assert.equal(proxied.json.detail, 'timeout');
+    assert.ok(Date.now() - started < 4000);
+  } finally {
+    await new Promise((resolve) => osServer.close(resolve));
+    await new Promise((resolve) => studio.close(resolve));
+    if (prevOrigin === undefined) {
+      delete process.env.STUDIO_API_ORIGIN;
+    } else {
+      process.env.STUDIO_API_ORIGIN = prevOrigin;
+    }
+    if (prevTimeout === undefined) {
+      delete process.env.STUDIO_PROXY_TIMEOUT_MS;
+    } else {
+      process.env.STUDIO_PROXY_TIMEOUT_MS = prevTimeout;
+    }
+  }
+});
+
+test('INSTALL-OS-BRIDGE.ps1 pins the SHA256 of Patch-OsBridge.ps1', () => {
+  const patcherPath = path.join(__dirname, 'Patch-OsBridge.ps1');
+  const installerPath = path.join(__dirname, '..', '..', 'INSTALL-OS-BRIDGE.ps1');
+  const hash = crypto.createHash('sha256').update(fs.readFileSync(patcherPath)).digest('hex');
+  const installer = fs.readFileSync(installerPath, 'utf8');
+  assert.match(installer, new RegExp(hash));
+  assert.match(installer, /Get-FileHash/);
+  assert.match(installer, /Assert-PatcherHash/);
 });
 
 test('Windows installer scripts are ASCII so PowerShell 5.1 does not eat quotes', () => {

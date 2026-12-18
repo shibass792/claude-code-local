@@ -54,20 +54,38 @@ function safeResolve(relativePath) {
   return absolute;
 }
 
+function isReadableFile(filePath) {
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function resolveStreamPath(idOrPath) {
   const track = library.findTrack(idOrPath);
-  if (track?.path && fs.existsSync(track.path)) {
+  if (track?.path && isReadableFile(track.path)) {
     return track.path;
   }
   const fromRoot = safeResolve(idOrPath);
-  if (fromRoot && fs.existsSync(fromRoot)) {
+  if (fromRoot && isReadableFile(fromRoot)) {
     return fromRoot;
   }
   return null;
 }
 
 function sendFile(res, filePath) {
-  const stat = fs.statSync(filePath);
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' });
+    return;
+  }
+  if (!stat.isFile()) {
+    sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' });
+    return;
+  }
   const ext = path.extname(filePath).toLowerCase();
   res.writeHead(200, {
     'Content-Type': AUDIO_TYPES[ext] || 'application/octet-stream',
@@ -75,10 +93,19 @@ function sendFile(res, filePath) {
     'Access-Control-Allow-Origin': '*',
     'Cache-Control': 'no-store',
   });
-  fs.createReadStream(filePath).pipe(res);
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', (error) => {
+    if (!res.headersSent) {
+      sendJson(res, 500, { ok: false, mock: false, error: error.message });
+      return;
+    }
+    res.destroy(error);
+  });
+  stream.pipe(res);
 }
 
 const DEFAULT_PORT = Number(process.env.STUDIO_API_PORT || 4052);
+const BIND_HOST = process.env.STUDIO_API_HOST || '127.0.0.1';
 
 function sendJson(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -222,7 +249,12 @@ async function handle(req, res) {
 
     if (pathname === '/api/approval/publish' && method === 'POST') {
       const body = await readBody(req);
-      const result = await approval.publishCampaign(body);
+      const result = await approval.publishApprovedCampaign(body.campaignId || body.id, {
+        captionHe: body.captionHe,
+        captionEn: body.captionEn,
+        hashtags: body.hashtags,
+        platforms: body.platforms,
+      });
       sendJson(res, result.success ? 200 : 400, { ok: Boolean(result.success), ...result });
       return;
     }
@@ -278,10 +310,11 @@ async function handle(req, res) {
     if (pathname === '/api/file' && method === 'GET') {
       const relative = url.searchParams.get('path');
       const absolute = safeResolve(relative);
+      const exists = Boolean(absolute && fs.existsSync(absolute));
       sendJson(res, 200, {
-        ok: Boolean(absolute && fs.existsSync(absolute)),
-        path: absolute,
-        exists: Boolean(absolute && fs.existsSync(absolute)),
+        ok: exists,
+        exists,
+        requested: relative || '',
       });
       return;
     }
@@ -358,19 +391,24 @@ function createStudioApiServer() {
 
 function listenStudioApi(port = DEFAULT_PORT) {
   const server = createStudioApiServer();
-  return new Promise((resolve) => {
-    server.listen(port, '0.0.0.0', () => {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, BIND_HOST, () => {
       const address = server.address();
-      console.log(`[studio-api] listening on http://127.0.0.1:${address.port}`);
+      console.log(`[studio-api] listening on http://${BIND_HOST}:${address.port}`);
       resolve(server);
     });
   });
 }
 
 module.exports = {
+  BIND_HOST,
+  DEFAULT_PORT,
   createStudioApiServer,
   listenStudioApi,
   handle,
+  isReadableFile,
+  resolveStreamPath,
 };
 
 if (require.main === module) {

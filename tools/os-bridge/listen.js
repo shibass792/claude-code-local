@@ -5,6 +5,7 @@ const { sendJson, sendCors204, tryHandleOsBridge } = require('./proxy');
 const { pathnameOf } = require('./routes');
 
 const DEFAULT_PORT = Number(process.env.OS_PORT || 4000);
+const BIND_HOST = process.env.OS_BIND_HOST || '127.0.0.1';
 
 function createOsServer() {
   return http.createServer((req, res) => {
@@ -43,15 +44,17 @@ function listenOsBridge(port = DEFAULT_PORT) {
   const server = createOsServer();
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(port, '0.0.0.0', () => {
+    server.listen(port, BIND_HOST, () => {
       const address = server.address();
-      console.log(`[os-bridge] listening on http://127.0.0.1:${address.port}`);
+      console.log(`[os-bridge] listening on http://${BIND_HOST}:${address.port}`);
       resolve(server);
     });
   });
 }
 
 module.exports = {
+  BIND_HOST,
+  DEFAULT_PORT,
   createOsServer,
   listenOsBridge,
 };

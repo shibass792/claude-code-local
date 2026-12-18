@@ -9,8 +9,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
-const { createStudioApiServer } = require('../studio-api');
+const { createStudioApiServer, listenStudioApi, BIND_HOST } = require('../studio-api');
 const library = require('../modules/library');
+const { PENDING_DB, writeJson } = require('../modules/store');
 
 function listen() {
   const server = createStudioApiServer();
@@ -118,6 +119,13 @@ test('studio API implements music, connections, and honest unavailable prefixes'
 
     const escaped = await request(server, 'GET', '/api/file?path=' + encodeURIComponent('../../../etc/passwd'));
     assert.equal(escaped.json.exists, false);
+    assert.equal(escaped.json.path, undefined);
+
+    const localFile = await request(server, 'GET', '/api/file?path=studio-api.js');
+    assert.equal(localFile.json.exists, true);
+    assert.equal(localFile.json.path, undefined);
+    assert.equal(localFile.json.requested, 'studio-api.js');
+    assert.ok(!path.isAbsolute(String(localFile.json.requested)));
   } finally {
     server.close();
   }
@@ -144,6 +152,58 @@ test('studio API streams an indexed audio file', async () => {
     const res = await request(server, 'GET', '/api/music/stream/clip.wav');
     assert.equal(res.status, 200);
     assert.ok(res.json === null || res.raw);
+  } finally {
+    server.close();
+  }
+});
+
+test('studio API listener binds loopback only', async () => {
+  assert.equal(BIND_HOST, '127.0.0.1');
+  const server = await listenStudioApi(0);
+  try {
+    const address = server.address();
+    assert.ok(['127.0.0.1', '::1'].includes(address.address), address.address);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('streaming a directory does not crash the API', async () => {
+  const server = await listen();
+  try {
+    const res = await request(server, 'GET', '/api/music/stream/modules');
+    assert.equal(res.status, 404);
+    assert.equal(res.json.ok, false);
+  } finally {
+    server.close();
+  }
+});
+
+test('publish rejects a caller-supplied watched flag unless the queue agrees', async () => {
+  writeJson(PENDING_DB, [{
+    id: 'http_unwatched',
+    title: 'Nope',
+    watched: false,
+    platforms: ['instagram'],
+  }]);
+  const server = await listen();
+  try {
+    const forged = await request(server, 'POST', '/api/approval/publish', {
+      id: 'http_unwatched',
+      watched: true,
+      platforms: ['instagram'],
+    });
+    assert.equal(forged.status, 400);
+    assert.equal(forged.json.ok, false);
+    assert.match(forged.json.error, /צפות|pending queue/);
+
+    const missing = await request(server, 'POST', '/api/approval/publish', {
+      id: 'does-not-exist',
+      watched: true,
+      platforms: ['instagram'],
+    });
+    assert.equal(missing.status, 400);
+    assert.match(missing.json.error, /pending queue/);
   } finally {
     server.close();
   }

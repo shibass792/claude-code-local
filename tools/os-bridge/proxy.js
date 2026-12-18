@@ -131,6 +131,7 @@ function proxyToStudio(req, res) {
   const headers = { ...req.headers, host: target.host };
   delete headers.connection;
 
+  const timeoutMs = Number(process.env.STUDIO_PROXY_TIMEOUT_MS || 15000);
   const proxyReq = http.request({
     protocol: target.protocol,
     hostname: target.hostname,
@@ -138,6 +139,7 @@ function proxyToStudio(req, res) {
     path: `${target.pathname}${target.search}`,
     method: req.method,
     headers,
+    timeout: timeoutMs,
   }, (proxyRes) => {
     const outHeaders = { ...proxyRes.headers, 'access-control-allow-origin': '*' };
     if (typeof res.writeHead === 'function' && !res.headersSent) {
@@ -146,18 +148,36 @@ function proxyToStudio(req, res) {
     proxyRes.pipe(res);
   });
 
-  proxyReq.on('error', (error) => {
+  let settled = false;
+  const failProxy = (status, error) => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    proxyReq.destroy();
     if (res.headersSent) {
       res.end();
       return;
     }
-    sendJson(res, 502, {
+    sendJson(res, status, {
       ok: false,
       mock: false,
       error: `Studio API not running on ${origin}`,
       studio: origin,
-      detail: error.message,
+      detail: error,
     });
+  };
+
+  proxyReq.on('timeout', () => {
+    failProxy(504, 'timeout');
+  });
+
+  proxyReq.on('error', (error) => {
+    failProxy(502, error.message);
+  });
+
+  req.on('aborted', () => {
+    proxyReq.destroy();
   });
 
   req.pipe(proxyReq);
