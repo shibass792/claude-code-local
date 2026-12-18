@@ -137,29 +137,52 @@ async function localHealth() {
   };
 }
 
-function studioProxyTarget(reqUrl) {
+function isLoopbackHttpOrigin(url) {
+  return Boolean(
+    url
+    && url.protocol === 'http:'
+    && (url.hostname === '127.0.0.1' || url.hostname === 'localhost'),
+  );
+}
+
+function studioProxyUrl(reqUrl) {
   let origin;
   try {
     origin = new URL(studioOrigin());
   } catch {
     return null;
   }
+  if (!isLoopbackHttpOrigin(origin)) {
+    return null;
+  }
+
   let incoming;
   try {
-    incoming = new URL(String(reqUrl || '/'), 'http://127.0.0.1');
+    incoming = new URL(String(reqUrl || '/'), origin);
   } catch {
     return null;
   }
-  const path = `${incoming.pathname}${incoming.search}`;
-  if (!path.startsWith('/')) {
+
+  const target = new URL(origin.origin);
+  target.pathname = incoming.pathname;
+  target.search = incoming.search;
+  if (!isLoopbackHttpOrigin(target) || !target.pathname.startsWith('/') || target.pathname.startsWith('//')) {
+    return null;
+  }
+  return target;
+}
+
+function studioProxyTarget(reqUrl) {
+  const target = studioProxyUrl(reqUrl);
+  if (!target) {
     return null;
   }
   return {
-    protocol: origin.protocol,
-    hostname: origin.hostname,
-    port: origin.port || (origin.protocol === 'https:' ? 443 : 80),
-    host: origin.host,
-    path,
+    protocol: target.protocol,
+    hostname: target.hostname,
+    port: target.port || '80',
+    host: target.host,
+    path: `${target.pathname}${target.search}`,
   };
 }
 
@@ -179,8 +202,12 @@ function sanitizeProxyHeaders(headers) {
 
 function proxyToStudio(req, res) {
   const origin = studioOrigin();
-  const target = studioProxyTarget(req.url);
-  if (!target) {
+  const target = studioProxyUrl(req.url);
+  if (
+    !target
+    || target.protocol !== 'http:'
+    || (target.hostname !== '127.0.0.1' && target.hostname !== 'localhost')
+  ) {
     sendJson(res, 400, { ok: false, mock: false, error: 'Invalid URL' });
     return;
   }
@@ -189,11 +216,7 @@ function proxyToStudio(req, res) {
   delete headers.connection;
 
   const timeoutMs = Number(process.env.STUDIO_PROXY_TIMEOUT_MS || 15000);
-  const proxyReq = http.request({
-    protocol: target.protocol,
-    hostname: target.hostname,
-    port: target.port,
-    path: target.path,
+  const proxyReq = http.request(target.href, {
     method: req.method,
     headers,
     timeout: timeoutMs,
@@ -253,7 +276,7 @@ async function dispatchLocal(req, res, pathname) {
     }));
     return;
   }
-  sendJson(res, 404, { ok: false, mock: false, error: `Unknown OS route ${pathname}` });
+  sendJson(res, 404, { ok: false, mock: false, error: 'Unknown OS route' });
 }
 
 function tryHandleOsBridge(req, res) {
@@ -309,6 +332,7 @@ module.exports = {
   sendCors204,
   probeStudio,
   localHealth,
+  studioProxyUrl,
   studioProxyTarget,
   sanitizeProxyHeaders,
   proxyToStudio,

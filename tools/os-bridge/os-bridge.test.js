@@ -219,6 +219,8 @@ test('studioProxyTarget pins host to the configured studio origin', () => {
     const relative = studioProxyTarget('//evil.example/api/radar');
     assert.equal(relative.hostname, '127.0.0.1');
     assert.equal(relative.path, '/api/radar');
+    process.env.STUDIO_API_ORIGIN = 'http://evil.example:4052';
+    assert.equal(studioProxyTarget('/api/engines'), null);
   } finally {
     if (prev === undefined) {
       delete process.env.STUDIO_API_ORIGIN;
@@ -357,6 +359,13 @@ test('standalone OS listener answers /api/health and OPTIONS for studio prefixes
     const health = await request(server, 'GET', '/api/health');
     assert.equal(health.status, 200);
     assert.equal(health.json.service, 'shibass-os');
+
+    const unknown = await request(server, 'GET', '/<script>alert(1)</script>');
+    assert.equal(unknown.status, 404);
+    assert.equal(unknown.json.error, 'Unknown route');
+    assert.equal(unknown.raw.includes('<script>'), false);
+    assert.equal(unknown.headers['content-type'], 'application/json; charset=utf-8');
+    assert.equal(unknown.headers['x-content-type-options'], 'nosniff');
 
     const options = await request(server, 'OPTIONS', '/api/engines');
     assert.equal(options.status, 204);

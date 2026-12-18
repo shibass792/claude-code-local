@@ -35,7 +35,7 @@ function createOsServer() {
     sendJson(res, 404, {
       ok: false,
       mock: false,
-      error: `Unknown route ${method} ${pathname}`,
+      error: 'Unknown route',
     });
   });
 }
