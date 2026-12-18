@@ -3,6 +3,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
+  getDashboard: () => ipcRenderer.invoke('dashboard:get'),
   getTrends: (options) => ipcRenderer.invoke('radar:get-trends', options),
   getRadarSummary: () => ipcRenderer.invoke('radar:summary'),
   getWatchlist: () => ipcRenderer.invoke('radar:watchlist'),

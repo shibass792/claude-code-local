@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const visuals = require('./visuals');
 
 const OUTPUT_DIR = path.join(__dirname, '..', 'output');
 const PENDING_DB = path.join(OUTPUT_DIR, 'pending_campaigns.json');
@@ -58,10 +59,14 @@ function getPendingQueue() {
   if (!fs.existsSync(PENDING_DB)) {
     const sample = createSampleQueue();
     writeJson(PENDING_DB, sample);
-    return sample.filter((c) => c.status === STATUS.PENDING_APPROVAL);
+    return sample
+      .filter((c) => c.status === STATUS.PENDING_APPROVAL)
+      .map((c) => visuals.enrichCampaignVisuals(c));
   }
   const all = readJson(PENDING_DB, []);
-  return all.filter((c) => c.status === STATUS.PENDING_APPROVAL);
+  return all
+    .filter((c) => c.status === STATUS.PENDING_APPROVAL)
+    .map((c) => visuals.enrichCampaignVisuals(c));
 }
 
 function saveQueue(campaigns) {
@@ -86,7 +91,7 @@ function markWatched(campaignId) {
   }
   all[idx].watchedOnce = true;
   saveQueue(all);
-  return { success: true, campaign: all[idx] };
+  return { success: true, campaign: visuals.enrichCampaignVisuals(all[idx]) };
 }
 
 function updateCampaign(campaignId, patch) {
@@ -198,7 +203,11 @@ async function publishCampaign(campaignData, options = {}) {
 }
 
 function getPublishHistory() {
-  return readJson(HISTORY_DB, []);
+  return readJson(HISTORY_DB, []).map((item) => ({
+    ...item,
+    coverImage: visuals.artistCover('ShiBass'),
+    posterImage: visuals.stylePoster(item.style || item.title),
+  }));
 }
 
 function getConnectionHealth() {

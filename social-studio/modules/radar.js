@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const visuals = require('./visuals');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const WATCHLIST_PATH = path.join(DATA_DIR, 'watchlist.json');
@@ -49,14 +50,14 @@ function enrichPost(post, watchlistByName, threshold) {
   const score = computeOutlierScore(post.views, avgViews);
   const isWinning = score != null && score >= threshold;
 
-  return {
+  return visuals.enrichTrendVisuals({
     ...post,
     avgViews,
     outlierScore: score,
     outlierLabel: formatOutlierLabel(score),
     isWinningTemplate: isWinning,
     genre: artistMeta.genre || post.genre || 'unknown',
-  };
+  });
 }
 
 function getTopTrendingContent(options = {}) {
@@ -75,7 +76,7 @@ function getTopTrendingContent(options = {}) {
 }
 
 function getWatchlist() {
-  return loadWatchlist();
+  return loadWatchlist().map((artist) => visuals.enrichArtistVisuals(artist));
 }
 
 function summarizeRadar() {

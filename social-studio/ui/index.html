@@ -2,7 +2,7 @@
 <html lang="he" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; media-src 'self' file: blob:; img-src 'self' data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; media-src 'self' file: blob:; img-src 'self' data: file:;" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ShiBass Social Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -23,7 +23,8 @@
       </div>
 
       <nav class="nav" aria-label="ניווט ראשי">
-        <button type="button" class="nav-btn active" data-tab="approval-tab">ממתינים לאישור</button>
+        <button type="button" class="nav-btn active" data-tab="dashboard-tab">פאנל ראשי</button>
+        <button type="button" class="nav-btn" data-tab="approval-tab">ממתינים לאישור</button>
         <button type="button" class="nav-btn" data-tab="radar-tab">רדאר השראה</button>
         <button type="button" class="nav-btn" data-tab="create-tab">יצירת סרטון</button>
         <button type="button" class="nav-btn" data-tab="connections-tab">חיבורי רשת</button>
@@ -39,7 +40,61 @@
     </aside>
 
     <main class="main">
-      <section id="approval-tab" class="tab active" aria-label="אישור פרסום">
+      <section id="dashboard-tab" class="tab active" aria-label="פאנל ראשי">
+        <header class="page-head dash-head">
+          <div>
+            <h2>פאנל שולחן עבודה</h2>
+            <p id="dash-tagline">הכל במקום אחד — מידע, תמונות, רדאר והיסטוריה.</p>
+          </div>
+          <button type="button" class="btn ghost" id="btn-refresh-dash">רענון פאנל</button>
+        </header>
+
+        <div id="dash-stats" class="stat-grid" aria-live="polite"></div>
+
+        <div class="dash-columns">
+          <section class="dash-block">
+            <div class="block-head">
+              <h3>ממתינים לאישור</h3>
+              <button type="button" class="linkish" data-goto="approval-tab">למסך אישור</button>
+            </div>
+            <div id="dash-pending" class="media-rail"></div>
+          </section>
+
+          <section class="dash-block">
+            <div class="block-head">
+              <h3>תבניות מנצחות</h3>
+              <button type="button" class="linkish" data-goto="radar-tab">לרדאר מלא</button>
+            </div>
+            <div id="dash-winners" class="media-rail"></div>
+          </section>
+        </div>
+
+        <section class="dash-block">
+          <div class="block-head">
+            <h3>אמנים במעקב — תמונות ומידע</h3>
+          </div>
+          <div id="dash-artists" class="artist-grid"></div>
+        </section>
+
+        <div class="dash-columns">
+          <section class="dash-block">
+            <div class="block-head">
+              <h3>היסטוריית פרסומים</h3>
+            </div>
+            <div id="dash-history" class="history-visual"></div>
+          </section>
+
+          <section class="dash-block">
+            <div class="block-head">
+              <h3>תבניות הפקה</h3>
+              <button type="button" class="linkish" data-goto="create-tab">ליצירה</button>
+            </div>
+            <div id="dash-templates" class="template-grid"></div>
+          </section>
+        </div>
+      </section>
+
+      <section id="approval-tab" class="tab" aria-label="אישור פרסום">
         <header class="page-head">
           <h2>תצוגה מקדימה ואישור</h2>
           <p>שום תוכן לא עולה לרשת בלי צפייה ואישור מפורש בתוכנה.</p>
@@ -53,6 +108,7 @@
         <div id="approval-workspace" class="approval-grid">
           <div class="preview-panel">
             <div class="phone-frame">
+              <img id="preview-poster" class="preview-poster hidden" alt="" />
               <video id="main-player" controls playsinline preload="metadata"></video>
             </div>
             <div class="preview-meta">
@@ -109,6 +165,7 @@
         </header>
         <div class="create-layout">
           <div class="drop-zone" id="drop-zone">
+            <img id="create-poster-preview" class="create-poster" alt="" src="assets/posters/drop_reaction.svg" />
             <h3>בחר קובץ אודיו / וידאו מהאולפן</h3>
             <p id="picked-file" class="muted">עדיין לא נבחר קובץ</p>
             <button type="button" class="btn primary" id="btn-pick">בחירת קובץ</button>

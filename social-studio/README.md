@@ -4,10 +4,11 @@ Standalone **desktop** app (Electron) for organic growth on Instagram, TikTok, a
 
 ## What it does
 
-1. **Artist & Trend Radar** — watches a local artist list, scores posts by outlier views (`views / artist avg`), and surfaces winning hooks/styles.
-2. **Idea Remix** — turns a viral structure into a ShiBass draft campaign (template + captions).
-3. **Approval Gateway** — embedded 9:16 preview, caption edit, platform toggles. Publish stays locked until the clip is watched once.
-4. **Publisher (dry-run)** — records publish intent + mock public media URL (placeholder for Cloudflare Tunnel / Meta / TikTok APIs).
+1. **Desk command panel** — home dashboard with live stats, artist cover art, winning-template posters, pending queue, publish history, and production templates in one view.
+2. **Artist & Trend Radar** — watches a local artist list, scores posts by outlier views (`views / artist avg`), and surfaces winning hooks/styles with cover + poster images.
+3. **Idea Remix** — turns a viral structure into a ShiBass draft campaign (template + captions).
+4. **Approval Gateway** — embedded 9:16 preview (or local poster when no media file), caption edit, platform toggles. Publish stays locked until the clip is watched once.
+5. **Publisher (dry-run)** — records publish intent + mock public media URL (placeholder for Cloudflare Tunnel / Meta / TikTok APIs).
 
 ## Quick start (Windows)
 
@@ -40,9 +41,12 @@ social-studio/
 ├── preload.js              # contextBridge API
 ├── modules/
 │   ├── radar.js            # outlier scoring + watchlist
+│   ├── visuals.js          # local cover/poster asset mapping
+│   ├── dashboard.js        # desk panel aggregate payload
 │   ├── approval-publisher.js
 │   └── campaign-factory.js
 ├── ui/                     # desktop chrome (not a browser workflow)
+│   └── assets/             # SVG covers + 9:16 posters
 ├── data/                   # watchlist + viral feed (local JSON)
 └── output/                 # pending queue, publish results (gitignored runtime)
 ```

@@ -5,15 +5,16 @@ const path = require('path');
 const radar = require('./modules/radar');
 const approvalEngine = require('./modules/approval-publisher');
 const campaignFactory = require('./modules/campaign-factory');
+const dashboard = require('./modules/dashboard');
 
 let mainWindow = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1380,
-    height: 860,
-    minWidth: 1100,
-    minHeight: 720,
+    width: 1480,
+    height: 900,
+    minWidth: 1180,
+    minHeight: 740,
     backgroundColor: '#03101c',
     title: 'ShiBass Social Studio',
     webPreferences: {
@@ -53,6 +54,10 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
+});
+
+ipcMain.handle('dashboard:get', async () => {
+  return dashboard.getDeskPanel();
 });
 
 ipcMain.handle('radar:get-trends', async (_event, options) => {

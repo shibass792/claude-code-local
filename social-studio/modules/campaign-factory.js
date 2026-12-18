@@ -3,6 +3,7 @@
 const fs = require('fs');
 const crypto = require('crypto');
 const approval = require('./approval-publisher');
+const visuals = require('./visuals');
 
 const TEMPLATES = Object.freeze({
   drop_reaction: {
@@ -53,7 +54,10 @@ const TEMPLATES = Object.freeze({
 });
 
 function listTemplates() {
-  return Object.values(TEMPLATES);
+  return Object.values(TEMPLATES).map((template) => ({
+    ...template,
+    posterImage: visuals.stylePoster(template.label, template.id),
+  }));
 }
 
 function createCampaignFromTemplate(options = {}) {
@@ -86,7 +90,7 @@ function createCampaignFromTemplate(options = {}) {
   fs.mkdirSync(approval.OUTPUT_DIR, { recursive: true });
   fs.writeFileSync(approval.PENDING_DB, JSON.stringify(all, null, 2), 'utf8');
 
-  return campaign;
+  return visuals.enrichCampaignVisuals(campaign);
 }
 
 function createFromRadarIdea(trend, options = {}) {
