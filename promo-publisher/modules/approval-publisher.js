@@ -129,16 +129,21 @@ async function publishToPlatforms(campaign, publicVideoUrl) {
 function collectPublishUrls(platformResults) {
   const urls = {};
   for (const item of platformResults) {
-    if (item.success && item.id) {
-      if (item.platform === 'instagram') {
-        urls.instagram = `https://www.instagram.com/reel/${item.id}/`;
-      }
-      if (item.platform === 'facebook') {
-        urls.facebook = `https://www.facebook.com/watch/?v=${item.id}`;
-      }
+    if (!item.success) {
+      continue;
     }
-    if (item.success && item.publishId && item.platform === 'tiktok') {
-      urls.tiktok = `tiktok:publish:${item.publishId}`;
+    if (item.platform === 'instagram' && item.id) {
+      urls.instagram = `https://www.instagram.com/reel/${item.id}/`;
+    }
+    if (item.platform === 'facebook' && item.id) {
+      urls.facebook = `https://www.facebook.com/watch/?v=${item.id}`;
+    }
+    if (item.platform === 'tiktok') {
+      if (item.url) {
+        urls.tiktok = item.url;
+      } else if (item.publishId) {
+        urls.tiktok = `tiktok:publish:${item.publishId}`;
+      }
     }
   }
   return urls;
@@ -153,6 +158,19 @@ async function publishCampaign(campaignData) {
     return {
       success: false,
       error: 'יש לצפות בסרטון לפחות פעם אחת לפני פרסום',
+    };
+  }
+
+  const platforms = Array.isArray(campaignData.platforms)
+    ? campaignData.platforms.filter(Boolean)
+    : [];
+  if (platforms.length === 0) {
+    appendLog('error', 'publish', 'Publish blocked — no platforms selected');
+    return {
+      success: false,
+      mock: false,
+      live: false,
+      error: 'יש לבחור לפחות פלטפורמה אחת לפרסום',
     };
   }
 
@@ -177,10 +195,17 @@ async function publishCampaign(campaignData) {
   appendLog('info', 'publish', `Tunnel ${tunnelHandle.mode}: ${publicVideoUrl}`);
 
   try {
-    const platformResults = await publishToPlatforms(campaignData, publicVideoUrl);
+    const campaign = { ...campaignData, platforms };
+    const platformResults = await publishToPlatforms(campaign, publicVideoUrl);
     const urls = collectPublishUrls(platformResults);
-    const anyFailed = platformResults.some((item) => item.success === false);
-    const allLive = platformResults.every((item) => item.live && item.success);
+    // Empty results must not count as success — that previously deleted the
+    // campaign from the approval queue after publishing nowhere.
+    const anyFailed =
+      platformResults.length === 0 ||
+      platformResults.some((item) => item.success === false);
+    const allLive =
+      platformResults.length > 0 &&
+      platformResults.every((item) => item.live && item.success);
 
     if (!anyFailed) {
       rejectCampaign(campaignData.id);
@@ -189,7 +214,7 @@ async function publishCampaign(campaignData) {
     const entry = {
       campaignId: campaignData.id,
       publishedAt: new Date().toISOString(),
-      platforms: campaignData.platforms,
+      platforms,
       tunnelMode: tunnelHandle?.mode ?? 'none',
       publicVideoUrl,
       results: platformResults,
@@ -209,6 +234,9 @@ async function publishCampaign(campaignData) {
       campaignId: campaignData.id,
       urls,
       results: platformResults,
+      ...(anyFailed && platformResults.length === 0
+        ? { error: 'יש לבחור לפחות פלטפורמה אחת לפרסום' }
+        : {}),
     };
   } finally {
     if (tunnelHandle?.close) {

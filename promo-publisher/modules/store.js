@@ -4,6 +4,9 @@ const path = require('path');
 const ROOT = path.join(__dirname, '..');
 const OUTPUT_DIR = path.join(ROOT, 'output');
 
+/** Default inbox used by scripts/import-social-inbox.js when env is unset. */
+const DEFAULT_SOCIAL_INBOX = 'H:\\shibass-ai\\10_OUTPUTS\\social';
+
 function isInside(root, candidate) {
   const base = path.resolve(String(root));
   const resolved = path.resolve(String(candidate));
@@ -25,6 +28,17 @@ function confineToRoots(candidate, roots = [ROOT]) {
 
 function confineToRoot(candidate, root = ROOT) {
   return confineToRoots(candidate, [root]);
+}
+
+function inboxRoots() {
+  const configured = process.env.SHIBASS_SOCIAL_INBOX
+    ? path.resolve(process.env.SHIBASS_SOCIAL_INBOX)
+    : path.resolve(DEFAULT_SOCIAL_INBOX);
+  return [configured];
+}
+
+function mediaRoots() {
+  return [ROOT, ...inboxRoots()];
 }
 
 function safeToken(value, max = 80) {
@@ -80,12 +94,20 @@ function resolveFromRoot(relativePath) {
   if (!relativePath || typeof relativePath !== 'string') {
     return null;
   }
-  return confineToRoot(path.resolve(ROOT, relativePath), ROOT);
+
+  const resolved = path.isAbsolute(relativePath)
+    ? path.normalize(relativePath)
+    : path.resolve(ROOT, relativePath);
+
+  // App-tree paths plus social inbox absolutes from import-social-inbox.js.
+  // Everything else (e.g. ../../config/.env) stays blocked.
+  return confineToRoots(resolved, mediaRoots());
 }
 
 module.exports = {
   ROOT,
   OUTPUT_DIR,
+  DEFAULT_SOCIAL_INBOX,
   PENDING_DB: path.join(OUTPUT_DIR, 'pending_campaigns.json'),
   RADAR_DB: path.join(OUTPUT_DIR, 'radar_feed.json'),
   PUBLISH_RESULTS: path.join(OUTPUT_DIR, 'publish_results.json'),
@@ -99,6 +121,8 @@ module.exports = {
   isInside,
   confineToRoot,
   confineToRoots,
+  inboxRoots,
+  mediaRoots,
   safeToken,
   safeExternalUrl,
 };

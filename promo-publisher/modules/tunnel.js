@@ -2,7 +2,7 @@ const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { ROOT, confineToRoot, safeToken } = require('./store');
+const { confineToRoots, mediaRoots, safeToken } = require('./store');
 const { CLOUDFLARED_BIN } = require('./binaries');
 
 const DEFAULT_PORT = 17890;
@@ -37,7 +37,7 @@ function waitForHealth(url, timeoutMs = 15000) {
 }
 
 function startStaticServer(filePath, port = DEFAULT_PORT) {
-  const mediaPath = confineToRoot(filePath, ROOT);
+  const mediaPath = confineToRoots(filePath, mediaRoots());
   if (!mediaPath || !fs.existsSync(mediaPath)) {
     throw new Error(`Media file not found: ${filePath}`);
   }

@@ -337,7 +337,9 @@ function startStudioApiServer(port = DEFAULT_PORT) {
   const server = createStudioApiServer();
   return new Promise((resolve, reject) => {
     server.on('error', reject);
-    server.listen(port, '0.0.0.0', () => {
+    // Bind loopback only — this API serves local media and drive renders with
+    // no auth. Listening on 0.0.0.0 would expose the studio to the LAN.
+    server.listen(port, '127.0.0.1', () => {
       appendLog('success', 'api', `Studio API listening on http://127.0.0.1:${port}`);
       resolve({ server, port, url: `http://127.0.0.1:${port}` });
     });

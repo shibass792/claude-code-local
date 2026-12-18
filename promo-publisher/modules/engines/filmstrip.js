@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, execFile } = require('child_process');
 const { promisify } = require('util');
-const { OUTPUT_DIR, ROOT, ensureDir, readJson, writeJson, resolveFromRoot, confineToRoot, safeToken } = require('../store');
+const { OUTPUT_DIR, ensureDir, readJson, writeJson, resolveFromRoot, confineToRoot, confineToRoots, mediaRoots, safeToken } = require('../store');
 const { probeFfmpeg } = require('./ffmpeg-render');
 const { FFMPEG_BIN, FFPROBE_BIN } = require('../binaries');
 
@@ -98,7 +98,7 @@ function publicFrames(campaignId, frames) {
 
 async function extractFilmstrip({ campaignId, videoPath, frameCount = DEFAULT_FRAMES }) {
   const id = safeCampaignId(campaignId);
-  const mediaPath = confineToRoot(videoPath, ROOT);
+  const mediaPath = confineToRoots(videoPath, mediaRoots());
   if (!mediaPath || !fs.existsSync(mediaPath)) {
     return emptyStrip(id, 'video missing');
   }
@@ -181,10 +181,8 @@ async function filmstripForCampaign(campaign) {
   if (!campaign?.id) {
     return emptyStrip('unknown', 'campaign missing');
   }
-  const absolute = path.isAbsolute(campaign.videoPath ?? '')
-    ? campaign.videoPath
-    : resolveFromRoot(campaign.videoPath);
-  if (!confineToRoot(absolute, ROOT)) {
+  const absolute = resolveFromRoot(campaign.videoPath);
+  if (!absolute) {
     return emptyStrip(safeCampaignId(campaign.id), 'video missing');
   }
   return extractFilmstrip({
