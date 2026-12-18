@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('api', {
   getConnections: () => ipcRenderer.invoke('system:connections'),
   getSystemHealth: () => ipcRenderer.invoke('system:health'),
   repairLocalSystems: () => ipcRenderer.invoke('system:repair'),
+  initLocalSql: () => ipcRenderer.invoke('system:init-sql'),
+  syncDrive: (direction) => ipcRenderer.invoke('system:sync-drive', direction),
   listTemplates: () => ipcRenderer.invoke('create:templates'),
   createFromTemplate: (options) => ipcRenderer.invoke('create:from-template', options),
   createFromRadar: (trend) => ipcRenderer.invoke('create:from-radar', trend),

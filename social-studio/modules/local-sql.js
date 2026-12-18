@@ -1,0 +1,175 @@
+'use strict';
+
+/**
+ * Local SQLite layer. Data stays on this machine until remote hosting is bought.
+ * Uses system `sqlite3` CLI when available; otherwise keeps JSON + schema.sql only.
+ */
+
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const SQL_DIR = path.join(ROOT, 'sql');
+const SCHEMA_PATH = path.join(SQL_DIR, 'schema.sql');
+const DATA_DIR = path.join(ROOT, 'data');
+const DB_PATH = path.join(DATA_DIR, 'shibass-local.sqlite');
+const DUMP_PATH = path.join(SQL_DIR, 'local-dump.sql');
+
+function sqliteAvailable() {
+  try {
+    const r = spawnSync('sqlite3', ['-version'], { encoding: 'utf8', timeout: 3000 });
+    return r.status === 0;
+  } catch {
+    return false;
+  }
+}
+
+function runSql(dbPath, sql) {
+  const r = spawnSync('sqlite3', [dbPath], {
+    input: sql,
+    encoding: 'utf8',
+    timeout: 15000,
+  });
+  if (r.status !== 0) {
+    throw new Error((r.stderr || r.stdout || 'sqlite3 failed').trim());
+  }
+  return (r.stdout || '').trim();
+}
+
+function ensureLocalDatabase() {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(SQL_DIR, { recursive: true });
+  if (!fs.existsSync(SCHEMA_PATH)) {
+    throw new Error('חסר sql/schema.sql');
+  }
+  const available = sqliteAvailable();
+  if (!available) {
+    return {
+      ok: true,
+      mode: 'schema-only',
+      dbPath: DB_PATH,
+      schemaPath: SCHEMA_PATH,
+      note: 'sqlite3 לא ב-PATH — נשמר רק schema.sql מקומית עד התקנה / אחסון בענן',
+    };
+  }
+  if (!fs.existsSync(DB_PATH)) {
+    runSql(DB_PATH, fs.readFileSync(SCHEMA_PATH, 'utf8'));
+  } else {
+    // idempotent apply
+    runSql(DB_PATH, fs.readFileSync(SCHEMA_PATH, 'utf8'));
+  }
+  return {
+    ok: true,
+    mode: 'sqlite',
+    dbPath: DB_PATH,
+    schemaPath: SCHEMA_PATH,
+    note: 'DB מקומי מוכן — לא על שרת מרוחק עד שתקנה אחסון',
+  };
+}
+
+function exportDump() {
+  const init = ensureLocalDatabase();
+  if (init.mode !== 'sqlite') {
+    return { ...init, dumpPath: null };
+  }
+  const dump = runSql(DB_PATH, '.dump');
+  fs.writeFileSync(DUMP_PATH, dump, 'utf8');
+  return { ok: true, mode: 'sqlite', dumpPath: DUMP_PATH, dbPath: DB_PATH };
+}
+
+function importJsonIntoSqlite() {
+  const init = ensureLocalDatabase();
+  if (init.mode !== 'sqlite') return init;
+
+  const watchlist = readJson(path.join(DATA_DIR, 'watchlist.json'), []);
+  const feed = readJson(path.join(DATA_DIR, 'viral-feed.json'), []);
+  const pending = readJson(path.join(ROOT, 'output', 'pending_campaigns.json'), []);
+  const history = readJson(path.join(ROOT, 'output', 'publish_history.json'), []);
+
+  const stmts = ['BEGIN;'];
+  for (const a of watchlist) {
+    stmts.push(
+      `INSERT OR REPLACE INTO artists(id,name,handle,genre,avg_views,platforms_json,cover_image) VALUES (${sqlQuote(
+        a.id || a.handle || a.name
+      )},${sqlQuote(a.name)},${sqlQuote(a.handle || '')},${sqlQuote(a.genre || '')},${Number(a.avgViews) || 0},${sqlQuote(
+        JSON.stringify(a.platforms || [])
+      )},${sqlQuote(a.coverImage || '')});`
+    );
+  }
+  for (const p of feed) {
+    stmts.push(
+      `INSERT OR REPLACE INTO viral_posts(id,artist_id,artist_name,platform,hook_text,style,views,outlier_score,raw_json) VALUES (${sqlQuote(
+        p.id
+      )},${sqlQuote(p.artistId || '')},${sqlQuote(p.artist || '')},${sqlQuote(p.platform || '')},${sqlQuote(
+        p.hookText || ''
+      )},${sqlQuote(p.style || '')},${Number(p.views) || 0},${Number(p.outlierScore) || 0},${sqlQuote(JSON.stringify(p))});`
+    );
+  }
+  for (const c of pending) {
+    stmts.push(
+      `INSERT OR REPLACE INTO campaigns(id,title,status,style,duration,caption_he,caption_en,hashtags,platforms_json,video_path,watched_once,remix_from,created_at,published_at) VALUES (${sqlQuote(
+        c.id
+      )},${sqlQuote(c.title || '')},${sqlQuote(c.status || '')},${sqlQuote(c.style || '')},${sqlQuote(
+        c.duration || ''
+      )},${sqlQuote(c.captionHe || '')},${sqlQuote(c.captionEn || '')},${sqlQuote(c.hashtags || '')},${sqlQuote(
+        JSON.stringify(c.platforms || [])
+      )},${sqlQuote(c.videoPath || '')},${c.watchedOnce ? 1 : 0},${sqlQuote(c.remixFrom || '')},${sqlQuote(
+        c.createdAt || ''
+      )},${sqlQuote(c.publishedAt || '')});`
+    );
+  }
+  for (const h of history) {
+    stmts.push(
+      `INSERT INTO publish_history(campaign_id,title,platforms_json,dry_run,urls_json,published_at,server_job_id) VALUES (${sqlQuote(
+        h.id || h.campaignId || ''
+      )},${sqlQuote(h.title || '')},${sqlQuote(JSON.stringify(h.platforms || []))},${h.dryRun === false ? 0 : 1},${sqlQuote(
+        JSON.stringify(h.urls || {})
+      )},${sqlQuote(h.publishedAt || '')},${sqlQuote(h.serverJobId || '')});`
+    );
+  }
+  stmts.push('COMMIT;');
+  runSql(DB_PATH, stmts.join('\n'));
+  return { ok: true, mode: 'sqlite', imported: { artists: watchlist.length, feed: feed.length, campaigns: pending.length, history: history.length }, dbPath: DB_PATH };
+}
+
+function readJson(filePath, fallback) {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function sqlQuote(value) {
+  return `'${String(value ?? '').replace(/'/g, "''")}'`;
+}
+
+function getLocalSqlStatus() {
+  const available = sqliteAvailable();
+  const dbExists = fs.existsSync(DB_PATH);
+  return {
+    sqliteCli: available,
+    schemaPath: SCHEMA_PATH,
+    schemaExists: fs.existsSync(SCHEMA_PATH),
+    dbPath: DB_PATH,
+    dbExists,
+    dumpPath: DUMP_PATH,
+    dumpExists: fs.existsSync(DUMP_PATH),
+    storagePolicy: 'local_until_hosting',
+    noteHe: 'SQL נשאר כאן במחשב עד שתקנה אחסון. אפשר גם לסנכרן לתיקיית Google Drive Desktop.',
+  };
+}
+
+module.exports = {
+  SCHEMA_PATH,
+  DB_PATH,
+  DUMP_PATH,
+  SQL_DIR,
+  ensureLocalDatabase,
+  exportDump,
+  importJsonIntoSqlite,
+  getLocalSqlStatus,
+  sqliteAvailable,
+};

@@ -35,14 +35,35 @@ npm run lint:syntax
 npm run radar:scan
 ```
 
-### Optional publish server
+### Server portal (HTML + CMD/PS1)
 
 ```bat
 cd social-studio
-npm run publish-server
+START-SERVER.cmd
 ```
 
-Then set `publishServer.enabled=true` and matching `sharedToken` in `config/connections.json`.
+Open http://127.0.0.1:8787/ for the portal, `/downloads/` for scripts, `/studio/` for read-only UI.
+
+### Local SQL (stays here until you buy hosting)
+
+```bat
+INIT-LOCAL-SQL.cmd
+```
+
+Creates `data/shibass-local.sqlite` from `sql/schema.sql`. The live DB is **not** uploaded to the server.
+
+### Google Drive Desktop (optional, no paid DB yet)
+
+In `config/connections.json`:
+
+```json
+"driveSync": {
+  "enabled": true,
+  "folderPath": "C:\\\\Users\\\\YOU\\\\Google Drive\\\\ShiBass-Local"
+}
+```
+
+Then `SYNC-DRIVE.cmd` or the **סנכרן Drive** button in the Connections tab.
 
 ## Layout
 

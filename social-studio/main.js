@@ -7,6 +7,8 @@ const approvalEngine = require('./modules/approval-publisher');
 const campaignFactory = require('./modules/campaign-factory');
 const dashboard = require('./modules/dashboard');
 const systemHealth = require('./modules/system-health');
+const localSql = require('./modules/local-sql');
+const driveSync = require('./modules/drive-sync');
 
 let mainWindow = null;
 
@@ -70,6 +72,21 @@ ipcMain.handle('system:repair', async () => {
   const health = await systemHealth.buildHealthReport();
   notify('ShiBass — תיקון מקומי', `${result.actions.filter((a) => a.ok).length} פעולות הושלמו`);
   return { ...result, health };
+});
+
+ipcMain.handle('system:init-sql', async () => {
+  const ensure = localSql.ensureLocalDatabase();
+  const imported = localSql.importJsonIntoSqlite();
+  const dump = localSql.exportDump();
+  return { ensure, imported, dump, status: localSql.getLocalSqlStatus() };
+});
+
+ipcMain.handle('system:sync-drive', async (_event, direction = 'to') => {
+  const result = direction === 'from' ? driveSync.syncFromDrive() : driveSync.syncToDrive();
+  if (result.ok) {
+    notify('ShiBass — Drive', direction === 'from' ? 'יובא מ-Drive' : 'סונכרן ל-Drive');
+  }
+  return result;
 });
 
 ipcMain.handle('radar:get-trends', async (_event, options) => {

@@ -15,7 +15,7 @@ const RUNS = Object.freeze({
 
 const ARCHITECTURE = Object.freeze({
   summaryHe:
-    'הפאנל מקומי. אישור אנושי נשאר במחשב. שרת פרסום מינימלי רק שולח לקמפיין שכבר אושר.',
+    'HTML/CMD/PS1 מהשרת. אישור בפאנל. SQL מקומי או Google Drive Desktop עד שתקנה אחסון.',
   rules: [
     {
       id: 'keep-approval-local',
@@ -23,9 +23,14 @@ const ARCHITECTURE = Object.freeze({
       detailHe: 'צפייה + אשר/דחה רצים רק ב-Electron. השרת לא מאשר בשבילך.',
     },
     {
-      id: 'server-publish-only',
-      titleHe: 'שרת = פרסום בלבד',
-      detailHe: 'מקבל payload מאושר + טוקן מקומי, מפרסם ל-Meta/TikTok או dry-run.',
+      id: 'server-html-scripts',
+      titleHe: 'שרת מגיש HTML + CMD/PS1',
+      detailHe: 'פורטל, הורדות סקריפטים, ותצוגת סטודיו לקריאה. פרסום רק אחרי אישור.',
+    },
+    {
+      id: 'sql-local-or-drive',
+      titleHe: 'SQL נשאר פה',
+      detailHe: 'schema + sqlite במחשב. אפשר לסנכרן לתיקיית Google Drive Desktop בלי לקנות אחסון עדיין.',
     },
     {
       id: 'tokens-on-server-optional',
@@ -181,14 +186,38 @@ const ARCHITECTURE = Object.freeze({
     },
     publishServer: {
       runsOn: RUNS.PUBLISH_SERVER,
-      runsOnHe: 'שרת פרסום מינימלי',
+      runsOnHe: 'שרת מקומי (פורטל + פרסום)',
       moveHint: 'server',
-      moveHintHe: 'רק אחרי אישור בפאנל',
+      moveHintHe: 'HTML/CMD/PS1 + publish API',
       contents: [
+        'GET / פורטל HTML',
+        'GET /downloads/*.cmd|ps1',
+        'GET /studio/ תצוגה',
         'POST /v1/publish',
-        'GET /v1/health',
-        'טוקן שיתוף פאנל↔שרת',
-        'בלי UI אישור',
+      ],
+    },
+    localSql: {
+      runsOn: RUNS.PANEL,
+      runsOnHe: 'מקומי במחשב',
+      moveHint: 'keep',
+      moveHintHe: 'להשאיר פה עד אחסון',
+      contents: [
+        'sql/schema.sql',
+        'data/shibass-local.sqlite',
+        'sql/local-dump.sql',
+        'לא נחשף ב-HTTP',
+      ],
+    },
+    driveSync: {
+      runsOn: RUNS.LOCAL_TOOL,
+      runsOnHe: 'Google Drive Desktop',
+      moveHint: 'optional',
+      moveHintHe: 'עבודה משותפת בלי אחסון DB',
+      contents: [
+        'driveSync.folderPath',
+        'SYNC-DRIVE.cmd / .ps1',
+        'העתקת SQL+JSON',
+        'בלי Drive API חובה',
       ],
     },
   },

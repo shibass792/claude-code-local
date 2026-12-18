@@ -3,7 +3,8 @@
   "port": 8787,
   "sharedToken": "change-me-local-only",
   "dryRun": true,
-  "note": "Approval stays on the desktop panel. This server only publishes already-approved campaigns.",
+  "serveStatic": true,
+  "note": "Serves HTML+CMD/PS1. SQL stays local or Drive Desktop. Approval stays on desktop.",
   "instagram": {
     "accessToken": "",
     "pageId": ""

@@ -64,7 +64,7 @@ describe('publish-only server', () => {
     const probe = await probePublishServer({ baseUrl });
     assert.equal(probe.online, true);
     assert.equal(probe.health.approval, 'desktop-panel-only');
-    assert.equal(probe.health.role, 'publish-only');
+    assert.ok(['publish-only', 'portal+publish'].includes(probe.health.role));
   });
 
   it('rejects publish without approvedAt', async () => {

@@ -1,37 +1,50 @@
-# ShiBass Publish Server (minimal)
+# ShiBass Local Server (portal + publish)
 
-Publish-only Node HTTP service. **Human approval stays in the desktop panel.**
+Node HTTP service that serves **HTML / CMD / PS1** and accepts publish only after desktop approval.
 
 ## What runs here
 
-- `GET /v1/health` — status + role reminder
-- `POST /v1/publish` — accepts an already-approved campaign payload
-- Auth: `Authorization: Bearer <sharedToken>`
-- Log: `publish-log.json`
+| Path | Purpose |
+|------|---------|
+| `GET /` | Hebrew HTML portal |
+| `GET /studio/` | Studio UI (browser read-only) |
+| `GET /downloads/*` | CMD + PS1 launchers |
+| `GET /sql/schema.sql` | Schema copy only |
+| `GET /v1/health` | Health JSON |
+| `POST /v1/publish` | Approved campaigns only |
 
-## What stays on the panel
+**Live SQLite is never served over HTTP** — it stays under `data/shibass-local.sqlite` (or Google Drive Desktop sync).
 
-- Watch / approve / reject UI
-- Radar, templates, local dry-run
-- `watchedOnce` gate
+## What stays local
+
+- Watch / approve / reject (Electron)
+- SQLite + JSON data
+- Tokens
 
 ## Run
 
-```bash
-cd social-studio/publish-server
-cp config.example.json config.json
-# edit sharedToken (match desktop connections.json → publishServer.sharedToken)
-node server.js
+```bat
+cd social-studio
+START-SERVER.cmd
 ```
 
-Desktop `connections.json`:
+Or:
+
+```bash
+npm run publish-server
+```
+
+Open http://127.0.0.1:8787/
+
+## Drive (until you buy hosting)
+
+Set in `config/connections.json`:
 
 ```json
-"publishServer": {
+"driveSync": {
   "enabled": true,
-  "baseUrl": "http://127.0.0.1:8787",
-  "sharedToken": "change-me-local-only"
+  "folderPath": "C:\\\\Users\\\\YOU\\\\Google Drive\\\\ShiBass-Local"
 }
 ```
 
-Keep `dryRun: true` until Meta/TikTok tokens are wired for live calls.
+Then run `SYNC-DRIVE.cmd` / `SYNC-DRIVE.ps1`.

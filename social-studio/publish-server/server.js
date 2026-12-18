@@ -1,12 +1,11 @@
 'use strict';
 
 /**
- * Minimal publish-only server.
- * Does NOT approve campaigns — the desktop panel must approve first.
- *
- * Endpoints:
- *   GET  /v1/health
- *   POST /v1/publish   { campaign, approvedAt, platforms } + Authorization: Bearer <token>
+ * ShiBass local server:
+ * - Serves HTML portal + studio UI (read-only in browser)
+ * - Serves CMD/PS1 downloads
+ * - Serves schema.sql (read-only copy) — live SQLite stays on the machine / Drive
+ * - POST /v1/publish only after desktop approval
  */
 
 const http = require('http');
@@ -15,8 +14,42 @@ const path = require('path');
 const crypto = require('crypto');
 
 const ROOT = path.join(__dirname);
+const STUDIO_ROOT = path.join(__dirname, '..');
+const PUBLIC_DIR = path.join(ROOT, 'public');
 const CONFIG_PATH = path.join(ROOT, 'config.json');
 const LOG_PATH = path.join(ROOT, 'publish-log.json');
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.mp4': 'video/mp4',
+  '.sql': 'application/sql; charset=utf-8',
+  '.cmd': 'application/octet-stream',
+  '.ps1': 'application/octet-stream',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+};
+
+const DOWNLOAD_MAP = {
+  'START-SERVER.cmd': path.join(STUDIO_ROOT, 'START-SERVER.cmd'),
+  'START-SERVER.ps1': path.join(STUDIO_ROOT, 'START-SERVER.ps1'),
+  'START-DESKTOP.cmd': path.join(STUDIO_ROOT, 'START-DESKTOP.cmd'),
+  'START-DESKTOP.ps1': path.join(STUDIO_ROOT, 'START-DESKTOP.ps1'),
+  'OPEN-PORTAL.cmd': path.join(STUDIO_ROOT, 'OPEN-PORTAL.cmd'),
+  'OPEN-PORTAL.ps1': path.join(STUDIO_ROOT, 'OPEN-PORTAL.ps1'),
+  'SYNC-DRIVE.cmd': path.join(STUDIO_ROOT, 'SYNC-DRIVE.cmd'),
+  'SYNC-DRIVE.ps1': path.join(STUDIO_ROOT, 'SYNC-DRIVE.ps1'),
+  'INIT-LOCAL-SQL.cmd': path.join(STUDIO_ROOT, 'INIT-LOCAL-SQL.cmd'),
+  'INIT-LOCAL-SQL.ps1': path.join(STUDIO_ROOT, 'INIT-LOCAL-SQL.ps1'),
+  'ShiBass-Social-Studio.cmd': path.join(STUDIO_ROOT, '..', 'launchers', 'ShiBass-Social-Studio.cmd'),
+};
 
 function defaultConfig() {
   return {
@@ -24,7 +57,8 @@ function defaultConfig() {
     port: 8787,
     sharedToken: 'change-me-local-only',
     dryRun: true,
-    note: 'Tokens for Meta/TikTok live here when dryRun=false. Approval stays on desktop.',
+    serveStatic: true,
+    note: 'HTML/CMD/PS1 from server. SQL stays local or Drive Desktop until hosting is purchased.',
     instagram: { accessToken: '', pageId: '' },
     facebook: { accessToken: '', pageId: '' },
     tiktok: { accessToken: '', openId: '' },
@@ -65,6 +99,31 @@ function sendJson(res, status, body) {
     'Content-Length': Buffer.byteLength(payload),
   });
   res.end(payload);
+}
+
+function safeResolve(rootDir, requestPath) {
+  const cleaned = path.normalize(requestPath).replace(/^(\.\.[/\\])+/, '');
+  const absolute = path.join(rootDir, cleaned);
+  if (!absolute.startsWith(rootDir)) return null;
+  return absolute;
+}
+
+function sendFile(res, filePath, downloadName) {
+  if (!filePath || !fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    return sendJson(res, 404, { ok: false, error: 'File not found' });
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const type = MIME[ext] || 'application/octet-stream';
+  const headers = {
+    'Content-Type': type,
+  };
+  if (downloadName) {
+    headers['Content-Disposition'] = `attachment; filename="${downloadName}"`;
+  }
+  const data = fs.readFileSync(filePath);
+  headers['Content-Length'] = data.length;
+  res.writeHead(200, headers);
+  res.end(data);
 }
 
 function readBody(req) {
@@ -111,9 +170,6 @@ function assertApprovedPayload(body) {
   }
   if (!Array.isArray(body.platforms) || !body.platforms.length) {
     throw new Error('בחר לפחות פלטפורמה אחת');
-  }
-  if (body.campaign.status && body.campaign.status !== 'PUBLISHED' && body.campaign.status !== 'PENDING_APPROVAL') {
-    // Allow pending payload that was just approved client-side before status flip
   }
 }
 
@@ -168,36 +224,96 @@ function handleHealth(_req, res, cfg) {
   return sendJson(res, 200, {
     ok: true,
     service: 'shibass-publish-server',
-    role: 'publish-only',
+    role: 'portal+publish',
     approval: 'desktop-panel-only',
     dryRun: cfg.dryRun !== false,
     host: cfg.host,
     port: cfg.port,
+    serves: ['HTML portal', 'CMD/PS1 downloads', 'studio UI read-only', 'schema.sql copy'],
+    sqlPolicy: 'local_or_google_drive_until_hosting',
     contents: [
-      'POST /v1/publish',
+      'GET /',
+      'GET /studio/',
+      'GET /downloads/*',
+      'GET /sql/schema.sql',
       'GET /v1/health',
-      'sharedToken auth',
-      'publish-log.json',
+      'POST /v1/publish',
     ],
-    keepsLocal: ['approval UI', 'watchedOnce gate', 'reject', 'radar', 'templates'],
+    keepsLocal: ['approval UI', 'SQLite DB', 'watchedOnce gate', 'reject', 'radar', 'tokens'],
   });
+}
+
+function handleStatic(req, res, url) {
+  // Portal home
+  if (url.pathname === '/' || url.pathname === '/index.html') {
+    return sendFile(res, path.join(PUBLIC_DIR, 'index.html'));
+  }
+
+  // Portal assets
+  if (url.pathname.startsWith('/assets/')) {
+    const filePath = safeResolve(path.join(PUBLIC_DIR, 'assets'), url.pathname.slice('/assets/'.length));
+    return sendFile(res, filePath);
+  }
+
+  // Studio UI (browser read-only — Electron IPC will not work here)
+  if (url.pathname === '/studio' || url.pathname === '/studio/') {
+    return sendFile(res, path.join(STUDIO_ROOT, 'ui', 'index.html'));
+  }
+  if (url.pathname.startsWith('/studio/')) {
+    const rel = url.pathname.slice('/studio/'.length);
+    const filePath = safeResolve(path.join(STUDIO_ROOT, 'ui'), rel || 'index.html');
+    return sendFile(res, filePath);
+  }
+
+  // SQL schema download (live DB file is NOT served — stays local/Drive)
+  if (url.pathname === '/sql/schema.sql') {
+    return sendFile(res, path.join(STUDIO_ROOT, 'sql', 'schema.sql'), 'schema.sql');
+  }
+
+  // Script downloads
+  if (url.pathname.startsWith('/downloads/')) {
+    const name = path.basename(url.pathname);
+    const mapped = DOWNLOAD_MAP[name];
+    if (!mapped) return sendJson(res, 404, { ok: false, error: 'Unknown download' });
+    return sendFile(res, mapped, name);
+  }
+
+  // Catalog of downloads
+  if (url.pathname === '/v1/downloads') {
+    return sendJson(res, 200, {
+      ok: true,
+      files: Object.keys(DOWNLOAD_MAP),
+      sql: ['/sql/schema.sql'],
+      note: 'Live SQLite DB is not exposed over HTTP — use SYNC-DRIVE or local INIT-LOCAL-SQL.',
+    });
+  }
+
+  return null;
 }
 
 function createServer(cfg) {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', `http://${cfg.host}:${cfg.port}`);
+
     if (req.method === 'GET' && url.pathname === '/v1/health') {
       return handleHealth(req, res, cfg);
     }
     if (req.method === 'POST' && url.pathname === '/v1/publish') {
       return handlePublish(req, res, cfg);
     }
-    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/v1')) {
+
+    if (req.method === 'GET' && cfg.serveStatic !== false) {
+      const handled = handleStatic(req, res, url);
+      if (handled !== null) return handled;
+    }
+
+    if (req.method === 'GET' && (url.pathname === '/v1' || url.pathname === '/api')) {
       return sendJson(res, 200, {
         service: 'shibass-publish-server',
-        endpoints: ['GET /v1/health', 'POST /v1/publish'],
+        endpoints: ['GET /', 'GET /studio/', 'GET /downloads/*', 'GET /sql/schema.sql', 'GET /v1/health', 'POST /v1/publish'],
       });
     }
+
     return sendJson(res, 404, { ok: false, error: 'Not found' });
   });
 }
@@ -208,7 +324,7 @@ function start(options = {}) {
   server.listen(cfg.port, cfg.host, () => {
     // eslint-disable-next-line no-console
     console.log(
-      `[shibass-publish-server] listening on http://${cfg.host}:${cfg.port} (dryRun=${cfg.dryRun !== false})`
+      `[shibass-publish-server] http://${cfg.host}:${cfg.port}  portal=/  studio=/studio/  downloads=/downloads/`
     );
   });
   return server;
@@ -225,6 +341,9 @@ module.exports = {
   defaultConfig,
   CONFIG_PATH,
   LOG_PATH,
+  DOWNLOAD_MAP,
+  PUBLIC_DIR,
   assertApprovedPayload,
   authOk,
+  handleStatic,
 };

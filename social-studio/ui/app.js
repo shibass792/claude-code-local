@@ -561,6 +561,29 @@ function wireEvents() {
   $('btn-refresh-dash').addEventListener('click', () => loadDashboard());
   $('btn-repair-local')?.addEventListener('click', () => runRepair($('repair-message')));
   $('btn-repair-connections')?.addEventListener('click', () => runRepair($('repair-message') || $('engine-status')));
+  $('btn-init-sql')?.addEventListener('click', async () => {
+    if (!window.api?.initLocalSql) return;
+    const res = await window.api.initLocalSql();
+    const mode = res.ensure?.mode || '?';
+    setMessage(
+      $('storage-message'),
+      `SQL מקומי: ${mode} · נשאר במחשב עד אחסון · ${res.status?.dbPath || ''}`,
+      res.ensure?.ok ? 'ok' : 'error'
+    );
+    await loadConnections();
+  });
+  $('btn-sync-drive')?.addEventListener('click', async () => {
+    if (!window.api?.syncDrive) return;
+    const res = await window.api.syncDrive('to');
+    setMessage(
+      $('storage-message'),
+      res.ok
+        ? `סונכרן ל-Drive (${(res.copied || []).length} קבצים): ${res.folderPath}`
+        : res.error || 'סנכרון נכשל — הגדר driveSync.folderPath',
+      res.ok ? 'ok' : 'error'
+    );
+    await loadConnections();
+  });
   $('btn-approve').addEventListener('click', approveCurrent);
   $('btn-reject').addEventListener('click', rejectCurrent);
   $('btn-mark-watched').addEventListener('click', markCurrentWatched);

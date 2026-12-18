@@ -33,6 +33,11 @@
     "enabled": false,
     "baseUrl": "http://127.0.0.1:8787",
     "sharedToken": "change-me-local-only",
-    "note": "Minimal publish-only server. Approval stays on desktop."
+    "note": "Serves HTML + CMD/PS1 + publish API. Approval stays on desktop."
+  },
+  "driveSync": {
+    "enabled": false,
+    "folderPath": "",
+    "note": "Point at a Google Drive Desktop folder to mirror local SQL/JSON until you buy hosting."
   }
 }

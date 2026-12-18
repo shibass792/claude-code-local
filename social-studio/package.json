@@ -9,7 +9,9 @@
     "test": "node --test tests/*.test.js",
     "radar:scan": "node scripts/run-radar-scan.js",
     "publish-server": "node publish-server/server.js",
-    "lint:syntax": "node --check main.js && node --check preload.js && node --check modules/radar.js && node --check modules/approval-publisher.js && node --check modules/campaign-factory.js && node --check modules/visuals.js && node --check modules/dashboard.js && node --check modules/system-health.js && node --check modules/architecture-map.js && node --check modules/publish-client.js && node --check publish-server/server.js && node --check ui/app.js"
+    "sql:init": "node -e \"const s=require('./modules/local-sql'); console.log(s.ensureLocalDatabase()); console.log(s.importJsonIntoSqlite()); console.log(s.exportDump());\"",
+    "drive:sync": "node -e \"console.log(JSON.stringify(require('./modules/drive-sync').syncToDrive(),null,2))\"",
+    "lint:syntax": "node --check main.js && node --check preload.js && node --check modules/radar.js && node --check modules/approval-publisher.js && node --check modules/campaign-factory.js && node --check modules/visuals.js && node --check modules/dashboard.js && node --check modules/system-health.js && node --check modules/architecture-map.js && node --check modules/publish-client.js && node --check modules/local-sql.js && node --check modules/drive-sync.js && node --check publish-server/server.js && node --check ui/app.js"
   },
   "dependencies": {
     "dotenv": "^16.4.5"

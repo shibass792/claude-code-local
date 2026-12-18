@@ -6,6 +6,8 @@ const { execFileSync, spawnSync } = require('child_process');
 const http = require('http');
 const { enrichComponent, getArchitectureBoard } = require('./architecture-map');
 const { probePublishServer } = require('./publish-client');
+const localSql = require('./local-sql');
+const driveSync = require('./drive-sync');
 
 const ROOT = path.join(__dirname, '..');
 const DATA_DIR = path.join(ROOT, 'data');
@@ -126,7 +128,12 @@ function defaultConnectionsConfig() {
       enabled: false,
       baseUrl: 'http://127.0.0.1:8787',
       sharedToken: 'change-me-local-only',
-      note: 'Minimal publish-only server. Approval stays on desktop.',
+      note: 'Serves HTML + CMD/PS1 + publish API. Approval stays on desktop.',
+    },
+    driveSync: {
+      enabled: false,
+      folderPath: '',
+      note: 'Google Drive Desktop folder for local SQL/JSON mirror until hosting.',
     },
   };
 }
@@ -223,6 +230,9 @@ async function buildHealthReport(options = {}) {
   const ttToken = Boolean(cfg.tiktok?.accessToken);
   const tunnelReady = Boolean(cfg.tunnel?.enabled && (cloudflaredOk || ngrokOk || cfg.tunnel?.binary));
   const publishServerScaffold = fs.existsSync(path.join(PUBLISH_SERVER_DIR, 'server.js'));
+  const portalHtml = fs.existsSync(path.join(PUBLISH_SERVER_DIR, 'public', 'index.html'));
+  const sqlStatus = localSql.getLocalSqlStatus();
+  const driveStatus = driveSync.getDriveStatus();
 
   const components = [
     item({
@@ -400,8 +410,8 @@ async function buildHealthReport(options = {}) {
     }),
     item({
       id: 'publishServer',
-      nameHe: 'שרת פרסום מינימלי',
-      nameEn: 'Publish-only server',
+      nameHe: 'שרת פורטל + פרסום',
+      nameEn: 'Portal + publish server',
       category: 'network',
       status: publishProbe.online
         ? STATUS.OK
@@ -412,16 +422,45 @@ async function buildHealthReport(options = {}) {
             : STATUS.BLOCKED,
       working: publishProbe.online,
       summary: publishProbe.online
-        ? 'עובד (מקבל רק אחרי אישור בפאנל)'
+        ? 'עובד — HTML/CMD/PS1 מהשרת'
         : cfg.publishServer?.enabled
           ? 'מופעל בקונפיג — לא מגיב'
-          : 'סקאפולד מוכן — לא רץ',
+          : portalHtml
+            ? 'מוכן — הרץ START-SERVER'
+            : 'חסר פורטל',
       detail: publishProbe.online
-        ? `מחובר ל-${publishProbe.baseUrl} · dryRun בשרת: ${publishProbe.health?.dryRun !== false ? 'כן' : 'לא'} · אישור רק בפאנל`
-        : `קבצים ב-publish-server/ · הפעלה: node publish-server/server.js · enabled=${Boolean(cfg.publishServer?.enabled)}`,
-      location: 'social-studio/publish-server/server.js',
-      fix: 'העתק config.example.json → config.json, התאם sharedToken ב-connections.json, הרץ node server.js',
+        ? `פורטל ${publishProbe.baseUrl}/ · הורדות /downloads · סטודיו /studio · אישור רק בפאנל`
+        : `START-SERVER.cmd/.ps1 · פורטל HTML=${portalHtml ? 'כן' : 'לא'} · enabled=${Boolean(cfg.publishServer?.enabled)}`,
+      location: 'social-studio/publish-server/',
+      fix: 'הרץ START-SERVER.cmd או npm run publish-server ואז OPEN-PORTAL.cmd',
       requiredForPublish: false,
+    }),
+    item({
+      id: 'localSql',
+      nameHe: 'SQL מקומי',
+      nameEn: 'Local SQLite',
+      category: 'local',
+      status: sqlStatus.schemaExists && (sqlStatus.dbExists || sqlStatus.sqliteCli) ? STATUS.OK : sqlStatus.schemaExists ? STATUS.WARN : STATUS.DOWN,
+      working: Boolean(sqlStatus.schemaExists),
+      summary: sqlStatus.dbExists ? 'עובד מקומית' : sqlStatus.schemaExists ? 'schema מוכן' : 'חסר schema',
+      detail: `${sqlStatus.noteHe} · sqlite3 CLI: ${sqlStatus.sqliteCli ? 'כן' : 'לא'} · DB: ${sqlStatus.dbExists ? 'קיים' : 'עדיין לא'}`,
+      location: 'social-studio/sql/ + data/shibass-local.sqlite',
+      fix: 'הרץ INIT-LOCAL-SQL.cmd — לא מעלה DB לשרת עד שתקנה אחסון',
+      autoFixable: true,
+    }),
+    item({
+      id: 'driveSync',
+      nameHe: 'סנכרון Google Drive',
+      nameEn: 'Google Drive Desktop sync',
+      category: 'tools',
+      status: driveStatus.folderExists ? STATUS.OK : cfg.driveSync?.folderPath ? STATUS.WARN : STATUS.WARN,
+      working: Boolean(driveStatus.folderExists),
+      summary: driveStatus.folderExists ? 'תיקייה מוכנה' : 'אופציונלי',
+      detail: driveStatus.folderExists
+        ? `${driveStatus.noteHe} · קבצים: ${driveStatus.fileCount}`
+        : 'הגדר driveSync.folderPath לתיקיית Google Drive Desktop, או קנה אחסון בהמשך',
+      location: 'config/connections.json → driveSync',
+      fix: 'מלא folderPath ואז SYNC-DRIVE.cmd',
     }),
   ];
 
@@ -507,11 +546,34 @@ function repairLocalSystems() {
     message: `נכסי תמונה: ${covers} covers / ${posters} posters`,
   });
 
+  try {
+    const sqlInit = localSql.ensureLocalDatabase();
+    actions.push({
+      id: 'local-sql',
+      ok: true,
+      message: `SQL מקומי: ${sqlInit.mode} (${path.basename(sqlInit.dbPath || 'schema')})`,
+    });
+    if (sqlInit.mode === 'sqlite') {
+      localSql.importJsonIntoSqlite();
+      localSql.exportDump();
+      actions.push({ id: 'local-sql-import', ok: true, message: 'ייבוא JSON→SQLite + dump' });
+    }
+  } catch (err) {
+    actions.push({ id: 'local-sql', ok: false, message: err.message || 'שגיאת SQL מקומי' });
+  }
+
+  const portal = path.join(PUBLISH_SERVER_DIR, 'public', 'index.html');
+  actions.push({
+    id: 'portal-html',
+    ok: fs.existsSync(portal),
+    message: fs.existsSync(portal) ? 'פורטל HTML בשרת מוכן' : 'חסר publish-server/public/index.html',
+  });
+
   return {
     success: actions.every((a) => a.ok !== false || a.id === 'watchlist' || a.id === 'feed'),
     repairedAt: new Date().toISOString(),
     actions,
-    note: 'טוקני Meta/TikTok ומנהרה לא נוצרים אוטומטית — צריך להזין ידנית ב-config/connections.json',
+    note: 'SQL נשאר מקומי/Drive. טוקני Meta/TikTok לא נוצרים אוטומטית.',
   };
 }
 

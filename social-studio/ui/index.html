@@ -204,8 +204,13 @@
             <h2>חיבורי רשת ובריאות מערכת</h2>
             <p>לכל רכיב: מה בפנים, איפה רץ, להעביר/להשאיר, ומיקום קבצים — בלי לחכות לרשת.</p>
           </div>
-          <button type="button" class="btn primary" id="btn-repair-connections">תקן הכל המקומי</button>
+          <div class="head-actions">
+            <button type="button" class="btn ghost" id="btn-init-sql">SQL מקומי</button>
+            <button type="button" class="btn ghost" id="btn-sync-drive">סנכרן Drive</button>
+            <button type="button" class="btn primary" id="btn-repair-connections">תקן הכל המקומי</button>
+          </div>
         </header>
+        <p id="storage-message" class="message" role="status"></p>
         <section class="dash-block arch-block">
           <div class="block-head">
             <h3>ארכיטקטורה — פאנל מול שרת פרסום</h3>
