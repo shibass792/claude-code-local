@@ -76,7 +76,7 @@ Stop-ScheduledTask "ShiBass Persistent Music Memory"
 | Control Center | `8790` (גיבוי `8791`) | `stack_dashboard.py` |
 | OmniRoute | `20128` | npm-global |
 | LocalAI | `8081` | אופציונלי — צריך Docker |
-| MLX proxy (Mac בלבד) | `4000` | Apple Silicon |
+| MLX proxy | `4000` | Mac = ייצור; Linux Cloud = בדיקות CPU בלבד |
 | ONE AI router | `4010` | עובד גם ב־Linux Cloud |
 
 **אזהרה:** אל תריץ גם `system_ready serve` וגם `music-brain serve` על אותו פורט.
@@ -105,14 +105,14 @@ Stop-ScheduledTask "ShiBass Persistent Music Memory"
 
 ## Claude מקומי (MLX)
 
-רק על **Mac Apple Silicon**:
+**ייצור / שימוש יומיומי:** רק על **Mac Apple Silicon**:
 
 ```bash
 bash setup.sh
 # או double-click ל־launchers/*.command
 ```
 
-לא רץ על Windows ולא על Cursor Cloud Linux.
+**Cursor Cloud (Linux):** אפשר לבדוק את `proxy/server.py` עם backend CPU קטן (`mlx[cpu]` + מודל `bf16` קטן) לפי `AGENTS.md` / `scripts/cloud-agent-install.sh`. לא מחליף Mac לשימוש אמיתי.
 
 ---
 
