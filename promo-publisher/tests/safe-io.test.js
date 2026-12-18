@@ -12,7 +12,7 @@ const { sanitizeRelativePath } = require('../modules/store');
 
 test('sanitizeRelativePath rejects traversal segments', () => {
   assert.equal(sanitizeRelativePath('../evil.mp4'), null);
-  assert.equal(sanitizeRelativePath('output/ok.mp4'), 'output/ok.mp4');
+  assert.equal(sanitizeRelativePath('output/ok.mp4'), path.join('output', 'ok.mp4'));
 });
 
 test('resolveTrustedRelativeVideoPath allows files under promo-publisher root', () => {
