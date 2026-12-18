@@ -253,7 +253,7 @@ async function getConnectionHealth() {
       configured: library.count > 0,
       live: true,
       count: library.count,
-      label: `Music library index (${library.count} files)`,
+      label: `Library index (${library.count} audio/video/image files)`,
     },
     tunnel: {
       configured: Boolean(process.env.CLOUDFLARE_TUNNEL_TOKEN),

@@ -1,5 +1,5 @@
 @echo off
-title ShiBass Social Studio Desktop
+title ShiBass Desktop Panel
 cd /d "%~dp0"
 
 if not exist node_modules (
@@ -7,5 +7,6 @@ if not exist node_modules (
   call npm install
 )
 
-echo Starting ShiBass Social Studio...
+echo Starting ShiBass Desktop Panel...
+echo First run: CREATE-DESKTOP-SHORTCUT.cmd to pin it to the Windows desktop.
 call npm start

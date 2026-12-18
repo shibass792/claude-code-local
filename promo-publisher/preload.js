@@ -19,4 +19,7 @@ contextBridge.exposeInMainWorld('api', {
   getLibrary: () => ipcRenderer.invoke('library:get'),
   scanLibrary: () => ipcRenderer.invoke('library:scan'),
   renderAudio: (payload) => ipcRenderer.invoke('render:audio', payload),
+  getDesk: () => ipcRenderer.invoke('desk:get'),
+  getGallery: () => ipcRenderer.invoke('gallery:get'),
+  openPath: (target) => ipcRenderer.invoke('shell:open-path', target),
 });

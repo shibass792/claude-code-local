@@ -8,6 +8,8 @@ const { generateViralHooks, probeOllama } = require('./engines/ollama-hooks');
 const { renderVerticalReel, probeFfmpeg } = require('./engines/ffmpeg-render');
 const { probeInstagram } = require('./engines/instagram-graph');
 const { scanLibrary, getLibrary, getLibraryItem } = require('./engines/library-index');
+const { buildGallery, ensureVideoThumb, getThumbFile, ensureDefaultCovers } = require('./engines/gallery');
+const { getDeskSnapshot } = require('./desk-panel');
 const radar = require('./radar');
 const approval = require('./approval-publisher');
 
@@ -26,6 +28,12 @@ const MIME = {
   '.flac': 'audio/flac',
   '.mid': 'audio/midi',
   '.midi': 'audio/midi',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
 };
 
 function sendJson(res, status, payload) {
@@ -74,18 +82,67 @@ function serveStatic(req, res, url) {
   return true;
 }
 
+function streamFile(res, filePath, downloadName) {
+  if (!filePath || !fs.existsSync(filePath)) {
+    sendJson(res, 404, { error: 'File not found' });
+    return;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  res.writeHead(200, {
+    'Content-Type': MIME[ext] ?? 'application/octet-stream',
+    'Content-Disposition': `inline; filename="${downloadName ?? path.basename(filePath)}"`,
+    'Cache-Control': 'no-store',
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
 function streamLibraryFile(res, id) {
-  const item = getLibraryItem(id);
+  const covers = ensureDefaultCovers();
+  const cover = covers.find((item) => item.id === id);
+  const item = cover ?? getLibraryItem(id);
   if (!item || !fs.existsSync(item.path)) {
     sendJson(res, 404, { error: 'Library item not found' });
     return;
   }
-  const ext = path.extname(item.path).toLowerCase();
-  res.writeHead(200, {
-    'Content-Type': MIME[ext] ?? 'application/octet-stream',
-    'Content-Disposition': `inline; filename="${item.name}"`,
-  });
-  fs.createReadStream(item.path).pipe(res);
+  streamFile(res, item.path, item.name);
+}
+
+async function streamLibraryThumb(res, id) {
+  const covers = ensureDefaultCovers();
+  const item = covers.find((entry) => entry.id === id) ?? getLibraryItem(id);
+  if (!item) {
+    sendJson(res, 404, { error: 'Library item not found' });
+    return;
+  }
+  if (item.kind === 'image') {
+    streamFile(res, item.path, item.name);
+    return;
+  }
+  const existing = getThumbFile(id);
+  if (existing) {
+    streamFile(res, existing, `${id}.jpg`);
+    return;
+  }
+  const generated = await ensureVideoThumb(item);
+  if (!generated) {
+    sendJson(res, 404, { error: 'Thumbnail not available' });
+    return;
+  }
+  streamFile(res, generated, `${id}.jpg`);
+}
+
+function serveOutput(res, url) {
+  const filePath = path.normalize(path.join(ROOT, url.pathname));
+  const outputRoot = path.join(ROOT, 'output');
+  if (!filePath.startsWith(outputRoot)) {
+    sendJson(res, 403, { error: 'Forbidden' });
+    return true;
+  }
+  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+    return false;
+  }
+  streamFile(res, filePath);
+  return true;
 }
 
 async function handleApi(req, res, url) {
@@ -101,6 +158,26 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && url.pathname === '/api/health') {
     sendJson(res, 200, await approval.getConnectionHealth());
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/desk') {
+    sendJson(res, 200, await getDeskSnapshot());
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/gallery') {
+    sendJson(res, 200, await buildGallery());
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/pending') {
+    sendJson(res, 200, approval.getPendingQueue());
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/history') {
+    sendJson(res, 200, approval.getPublishHistory());
     return;
   }
 
@@ -135,12 +212,18 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/library/scan') {
+    ensureDefaultCovers();
     sendJson(res, 200, scanLibrary());
     return;
   }
 
   if (req.method === 'GET' && url.pathname.startsWith('/api/library/file/')) {
     streamLibraryFile(res, url.pathname.split('/').pop());
+    return;
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/api/library/thumb/')) {
+    await streamLibraryThumb(res, url.pathname.split('/').pop());
     return;
   }
 
@@ -190,6 +273,9 @@ function createStudioApiServer() {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       if (url.pathname.startsWith('/api/')) {
         await handleApi(req, res, url);
+        return;
+      }
+      if (url.pathname.startsWith('/output/') && serveOutput(res, url)) {
         return;
       }
       if (!serveStatic(req, res, url)) {

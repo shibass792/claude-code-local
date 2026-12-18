@@ -11,6 +11,8 @@ const { readLog, getFormattedLog, clearLog } = require('./modules/creation-log')
 const { generateViralHooks } = require('./modules/engines/ollama-hooks');
 const { renderVerticalReel } = require('./modules/engines/ffmpeg-render');
 const { scanLibrary, getLibrary } = require('./modules/engines/library-index');
+const { buildGallery, ensureDefaultCovers } = require('./modules/engines/gallery');
+const { getDeskSnapshot } = require('./modules/desk-panel');
 
 function configureElectronStorage() {
   const userDataPath = path.join(__dirname, '.electron-user-data');
@@ -48,15 +50,16 @@ if (!gotSingleInstanceLock) {
 }
 
 let mainWindow;
+let studioApiUrl = null;
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1366,
-    height: 850,
-    minWidth: 1100,
-    minHeight: 700,
+    width: 1600,
+    height: 960,
+    minWidth: 1180,
+    minHeight: 760,
     backgroundColor: '#0f1117',
-    title: 'ShiBass Social Studio',
+    title: 'ShiBass Desktop Panel',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
@@ -66,7 +69,11 @@ function createWindow() {
     autoHideMenuBar: true,
   });
 
-  mainWindow.loadFile(path.join(__dirname, 'ui/index.html'));
+  if (studioApiUrl) {
+    mainWindow.loadURL(studioApiUrl);
+  } else {
+    mainWindow.loadFile(path.join(__dirname, 'ui/index.html'));
+  }
 }
 
 app.on('second-instance', () => {
@@ -80,7 +87,8 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   try {
-    await startStudioApiServer();
+    const started = await startStudioApiServer();
+    studioApiUrl = started.url;
   } catch (error) {
     console.error('[studio-api]', error.message);
   }
@@ -125,7 +133,19 @@ ipcMain.handle('log:get', async () => ({ entries: readLog(), text: getFormattedL
 ipcMain.handle('log:clear', async () => clearLog());
 ipcMain.handle('hooks:generate', async (_event, payload) => generateViralHooks(payload ?? {}));
 ipcMain.handle('library:get', async () => getLibrary());
-ipcMain.handle('library:scan', async () => scanLibrary());
+ipcMain.handle('library:scan', async () => {
+  ensureDefaultCovers();
+  return scanLibrary();
+});
+ipcMain.handle('desk:get', async () => getDeskSnapshot());
+ipcMain.handle('gallery:get', async () => buildGallery());
+ipcMain.handle('shell:open-path', async (_event, target) => {
+  if (!target) {
+    return false;
+  }
+  await shell.openPath(target);
+  return true;
+});
 ipcMain.handle('render:audio', async (_event, payload) => {
   const rendered = await renderVerticalReel(payload);
   const campaign = approvalEngine.enqueueRenderedCampaign({

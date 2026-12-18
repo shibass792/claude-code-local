@@ -10,7 +10,7 @@
     "radar:scan": "node modules/radar.js --scan",
     "import:social": "node scripts/import-social-inbox.js",
     "test": "node --test tests/*.test.js",
-    "lint": "node --check main.js preload.js modules/*.js modules/publishers/*.js modules/engines/*.js modules/api-server.js ui/app.js"
+    "lint": "node --check main.js preload.js modules/*.js modules/publishers/*.js modules/engines/*.js modules/api-server.js modules/desk-panel.js ui/app.js"
   },
   "dependencies": {
     "axios": "^1.7.9",

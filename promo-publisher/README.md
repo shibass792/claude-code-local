@@ -9,7 +9,8 @@
 - **פרסום רב-ערוצי** — Instagram Graph API רשמי + TikTok Content Posting API (בלי InstaPy / Selenium)
 - **רינדור 9:16 חי** — FFmpeg (1080×1920) + כתוביות SRT
 - **ReelHook** — קריאה אמיתית ל-Ollama (`/api/generate`)
-- **נגן אוניברסלי** — סריקת דיסק ואינדקס קבצים
+- **פאנל שולחן עבודה** — מסך בית עם סטטוס מנועים, עובדות, לוג חי, תור אישורים וגלריית תמונות/פוסטרים
+- **נגן אוניברסלי** — סריקת דיסק ואינדקס קבצים (אודיו, וידאו, תמונות)
 - **לוג יצירה חי** — כל שורה נכתבת ממנוע אמיתי, לא תבנית
 - **מנהרת HTTPS זמנית** — Cloudflare Tunnel / שרת מקומי לסרטונים
 - **Dark UI** — ממשק RTL בעברית
@@ -33,6 +34,10 @@ npm start
 ```
 
 Windows: לחיצה כפולה על `START-DESKTOP.cmd`
+
+ליצירת קיצור דרך על שולחן העבודה: `CREATE-DESKTOP-SHORTCUT.cmd`
+
+מהשורש של `H:\shibass-ai`: `START-DESKTOP-PANEL.cmd`
 
 ## מבנה
 
@@ -61,8 +66,8 @@ promo-publisher/
 
 | פקודה | תיאור |
 |--------|--------|
-| `npm start` | פתיחת אפליקציית הדסקטופ |
-| `npm run api` | שרת HTTP חי על `:17891` |
+| `npm start` | פתיחת פאנל הדסקטופ (Electron + API `:17891`) |
+| `npm run api` | שרת HTTP חי על `:17891` (פאנל בדפדפן) |
 | `npm run radar:scan` | סריקת רדאר (yt-dlp) |
 | `npm test` | בדיקות מודולים |
 

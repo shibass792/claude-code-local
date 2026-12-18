@@ -7,6 +7,7 @@ const { appendLog } = require('../creation-log');
 const AUDIO_EXT = new Set(['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aiff', '.aif']);
 const MIDI_EXT = new Set(['.mid', '.midi']);
 const VIDEO_EXT = new Set(['.mp4', '.mov', '.webm']);
+const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp']);
 
 function defaultRoots() {
   const fromEnv = (process.env.SHIBASS_LIBRARY_ROOTS ?? '')
@@ -33,6 +34,7 @@ function classify(ext) {
   if (AUDIO_EXT.has(ext)) return 'audio';
   if (MIDI_EXT.has(ext)) return 'midi';
   if (VIDEO_EXT.has(ext)) return 'video';
+  if (IMAGE_EXT.has(ext)) return 'image';
   return null;
 }
 
@@ -81,6 +83,11 @@ function walkDir(dirPath, acc, depth = 0) {
 }
 
 function scanLibrary(roots = defaultRoots()) {
+  try {
+    require('./gallery').ensureDefaultCovers();
+  } catch {
+    // Covers are optional if the gallery module is still loading.
+  }
   const existingRoots = roots.filter((root) => fs.existsSync(root));
   const items = [];
 
@@ -126,13 +133,26 @@ function getLibraryItem(id) {
   return (lib.items ?? []).find((item) => item.id === id) ?? null;
 }
 
+function countByKind(items = []) {
+  return items.reduce(
+    (acc, item) => {
+      acc[item.kind] = (acc[item.kind] ?? 0) + 1;
+      return acc;
+    },
+    { audio: 0, video: 0, image: 0, midi: 0 },
+  );
+}
+
 module.exports = {
   AUDIO_EXT,
   MIDI_EXT,
+  VIDEO_EXT,
+  IMAGE_EXT,
   defaultRoots,
   fileId,
   classify,
   scanLibrary,
   getLibrary,
   getLibraryItem,
+  countByKind,
 };

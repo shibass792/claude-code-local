@@ -10,12 +10,13 @@
   <div class="app-container">
     <aside class="sidebar">
       <div class="logo">
-        <h2>🎧 SHIBASS <span>STUDIO</span></h2>
-        <p class="logo-sub">Desktop Approval Hub</p>
+        <h2>🎧 SHIBASS <span>PANEL</span></h2>
+        <p class="logo-sub">פאנל שולחן עבודה — הכל במקום אחד</p>
       </div>
 
       <nav class="nav-menu" id="nav-menu">
-        <button class="nav-btn active" data-tab="approval-tab">👁️ ממתינים לאישור</button>
+        <button class="nav-btn active" data-tab="desk-tab">🖥️ פאנל דסקטופ</button>
+        <button class="nav-btn" data-tab="approval-tab">👁️ ממתינים לאישור</button>
         <button class="nav-btn" data-tab="radar-tab">📡 רדאר השראה ומתחרים</button>
         <button class="nav-btn" data-tab="create-tab">🎬 יצירת סרטון חדש</button>
         <button class="nav-btn" data-tab="player-tab">⚡ נגן אוניברסלי</button>
@@ -30,7 +31,36 @@
     </aside>
 
     <main class="content-area">
-      <section id="approval-tab" class="tab-content active">
+      <section id="desk-tab" class="tab-content active">
+        <header class="tab-header row-header">
+          <div>
+            <h1>פאנל שולחן העבודה</h1>
+            <p id="desk-subtitle">מידע חי, מנועים, לוג, ספרייה ותמונות — מתעדכן מהמחשב עצמו</p>
+          </div>
+          <div class="desk-actions">
+            <button class="btn btn-secondary" id="btn-refresh-desk" type="button">🔄 רענן הכל</button>
+            <button class="btn btn-secondary" id="btn-scan-desk-library" type="button">🔍 סרוק ספרייה</button>
+          </div>
+        </header>
+
+        <div class="desk-facts" id="desk-facts"></div>
+        <div class="desk-health" id="desk-health"></div>
+
+        <div class="desk-split">
+          <div>
+            <h2 class="desk-section-title">תמונות, קאברים ופוסטרים מרילסים</h2>
+            <div class="gallery-grid" id="desk-gallery"></div>
+          </div>
+          <div>
+            <h2 class="desk-section-title">מידע חי — לוג, תור, רדאר</h2>
+            <pre id="desk-log" class="creation-log desk-log">טוען פאנל…</pre>
+            <div id="desk-pending" class="desk-list"></div>
+            <div id="desk-radar" class="desk-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="approval-tab" class="tab-content">
         <header class="tab-header">
           <h1>תצוגה מקדימה ואישור פרסום</h1>
           <p>שום תוכן אינו עולה לרשת ללא אישורך המפורש — יש לצפות בסרטון לפחות פעם אחת</p>
@@ -178,6 +208,13 @@
         <div class="connections-grid" id="connections-grid"></div>
       </section>
     </main>
+  </div>
+
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <button class="lightbox-close" id="lightbox-close" type="button">סגור</button>
+    <img id="lightbox-image" alt="">
+    <video id="lightbox-video" class="hidden" controls playsinline></video>
+    <p id="lightbox-caption"></p>
   </div>
 
   <div id="toast" class="toast hidden"></div>

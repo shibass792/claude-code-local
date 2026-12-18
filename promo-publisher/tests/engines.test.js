@@ -7,6 +7,8 @@ const http = require('http');
 const { parseHooksFromText, buildPrompt } = require('../modules/engines/ollama-hooks');
 const { quoteDrawtext, probeFfmpeg, renderVerticalReel } = require('../modules/engines/ffmpeg-render');
 const { classify, fileId, scanLibrary } = require('../modules/engines/library-index');
+const { ensureDefaultCovers, writeGradientBmp, buildGallery } = require('../modules/engines/gallery');
+const { getDeskSnapshot, bytesLabel } = require('../modules/desk-panel');
 const { appendLog, getFormattedLog, clearLog, readLog } = require('../modules/creation-log');
 const approval = require('../modules/approval-publisher');
 const { createStudioApiServer } = require('../modules/api-server');
@@ -55,10 +57,38 @@ test('library classify and scan find fixture wav', () => {
   const wav = path.join(libDir, 'fixture_scan.wav');
   writeSilentWav(wav);
   assert.equal(classify('.wav'), 'audio');
+  assert.equal(classify('.bmp'), 'image');
   assert.equal(fileId(wav).length, 16);
   const result = scanLibrary([libDir]);
   assert.equal(result.live, true);
   assert.ok(result.items.some((item) => item.name === 'fixture_scan.wav'));
+});
+
+test('gallery writes cover images and indexes them', async () => {
+  const covers = ensureDefaultCovers();
+  assert.equal(covers.length, 4);
+  covers.forEach((cover) => {
+    assert.equal(cover.kind, 'image');
+    assert.ok(fs.existsSync(cover.path));
+    assert.ok(fs.statSync(cover.path).size > 1000);
+  });
+  const poster = path.join(OUTPUT_DIR, 'library-fixtures', 'panel-poster.bmp');
+  writeGradientBmp(poster, 64, 80, [99, 102, 241], [15, 17, 23]);
+  scanLibrary([path.join(OUTPUT_DIR, 'library-fixtures')]);
+  const gallery = await buildGallery();
+  assert.ok(gallery.items.some((item) => item.name === 'ShiBass-studio.bmp'));
+  assert.ok(gallery.items.some((item) => item.kind === 'image' && item.previewUrl.includes('/api/library/file/')));
+});
+
+test('desk snapshot exposes health, facts and gallery', async () => {
+  assert.equal(bytesLabel(2048), '2.0 KB');
+  const desk = await getDeskSnapshot();
+  assert.equal(desk.live, true);
+  assert.ok(desk.facts.length >= 6);
+  assert.ok(desk.gallery.count >= 4);
+  assert.ok(desk.health.ffmpeg);
+  assert.ok(desk.health.instagram);
+  assert.match(desk.apiUrl, /17891/);
 });
 
 test('creation log appends live lines', () => {
@@ -107,6 +137,51 @@ test('health API reports real engine probes', async () => {
   assert.ok(payload.ollama);
   assert.ok(payload.library);
   assert.equal(payload.instagram.engine, 'meta-graph');
+});
+
+test('desk and gallery HTTP routes return live panel data', async () => {
+  const server = createStudioApiServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+
+  const getJson = (pathname) =>
+    new Promise((resolve, reject) => {
+      http
+        .get(`http://127.0.0.1:${port}${pathname}`, (res) => {
+          const chunks = [];
+          res.on('data', (chunk) => chunks.push(chunk));
+          res.on('end', () => {
+            try {
+              resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString('utf-8')) });
+            } catch (error) {
+              reject(error);
+            }
+          });
+        })
+        .on('error', reject);
+    });
+
+  const desk = await getJson('/api/desk');
+  assert.equal(desk.status, 200);
+  assert.equal(desk.body.live, true);
+  assert.ok(desk.body.gallery.items.length >= 1);
+
+  const firstImage = desk.body.gallery.items.find((item) => item.kind === 'image');
+  assert.ok(firstImage);
+
+  const image = await new Promise((resolve, reject) => {
+    http
+      .get(`http://127.0.0.1:${port}${firstImage.previewUrl}`, (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => resolve({ status: res.statusCode, bytes: Buffer.concat(chunks).length, type: res.headers['content-type'] }));
+      })
+      .on('error', reject);
+  });
+  server.close();
+  assert.equal(image.status, 200);
+  assert.ok(image.bytes > 500);
+  assert.match(image.type, /image\//);
 });
 
 test('ffmpeg render writes a real 9:16 mp4 when ffmpeg exists', async (t) => {

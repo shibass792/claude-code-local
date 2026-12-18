@@ -3,6 +3,7 @@ let hasWatchedCurrent = false;
 let libraryItems = [];
 let libraryIndex = 0;
 let selectedHook = '';
+let deskTimer = null;
 
 const player = document.getElementById('main-player');
 const publishBtn = document.getElementById('btn-publish');
@@ -28,10 +29,10 @@ const httpApi = {
     const items = await httpJson('/api/radar');
     return (items ?? []).find((item) => item.id === templateId) ?? null;
   },
-  getPendingApproval: async () => [],
+  getPendingApproval: () => httpJson('/api/pending'),
   rejectCampaign: async () => ({ success: true }),
   markWatched: async () => null,
-  getPublishHistory: async () => [],
+  getPublishHistory: () => httpJson('/api/history'),
   getConnectionHealth: () => httpJson('/api/health'),
   resolveMediaPath: async (relativePath) => ({
     exists: Boolean(relativePath),
@@ -45,6 +46,9 @@ const httpApi = {
   getLibrary: () => httpJson('/api/library'),
   scanLibrary: () => httpJson('/api/library/scan', { method: 'POST' }),
   renderAudio: (payload) => httpJson('/api/render', { method: 'POST', body: JSON.stringify(payload) }),
+  getDesk: () => httpJson('/api/desk'),
+  getGallery: () => httpJson('/api/gallery'),
+  openPath: async () => false,
 };
 
 const api = window.api ?? httpApi;
@@ -62,12 +66,153 @@ function switchTab(tabId) {
   document.getElementById(tabId).classList.add('active');
   document.querySelector(`[data-tab="${tabId}"]`)?.classList.add('active');
 
+  if (tabId === 'desk-tab') loadDeskPanel();
   if (tabId === 'radar-tab') loadRadarData();
   if (tabId === 'approval-tab') loadApprovalQueue();
   if (tabId === 'history-tab') loadHistory();
   if (tabId === 'connections-tab') loadConnections();
   if (tabId === 'create-tab') loadCreationLog();
   if (tabId === 'player-tab') loadLibrary();
+}
+
+function engineIsLive(item) {
+  if (typeof item?.live === 'boolean') {
+    return item.live;
+  }
+  return Boolean(item?.cloudflared);
+}
+
+function closeLightbox() {
+  const box = document.getElementById('lightbox');
+  const video = document.getElementById('lightbox-video');
+  box.classList.add('hidden');
+  video.pause();
+  video.removeAttribute('src');
+}
+
+function openLightbox(item) {
+  const box = document.getElementById('lightbox');
+  const image = document.getElementById('lightbox-image');
+  const video = document.getElementById('lightbox-video');
+  const caption = document.getElementById('lightbox-caption');
+  caption.textContent = `${item.kind} · ${item.name}`;
+  if (item.kind === 'video') {
+    image.classList.add('hidden');
+    video.classList.remove('hidden');
+    video.src = item.mediaUrl;
+  } else {
+    video.classList.add('hidden');
+    video.pause();
+    image.classList.remove('hidden');
+    image.src = item.previewUrl;
+    image.alt = item.name;
+  }
+  box.classList.remove('hidden');
+}
+
+function renderDeskFacts(facts) {
+  const root = document.getElementById('desk-facts');
+  root.innerHTML = '';
+  facts.forEach((fact) => {
+    const card = document.createElement('article');
+    card.className = 'fact-card';
+    card.innerHTML = `
+      <h3>${fact.title}</h3>
+      <div class="fact-value">${fact.value}</div>
+      <p class="fact-detail">${fact.detail}</p>
+    `;
+    root.appendChild(card);
+  });
+}
+
+function renderDeskHealth(health) {
+  const root = document.getElementById('desk-health');
+  root.innerHTML = '';
+  Object.values(health).forEach((item) => {
+    const live = engineIsLive(item);
+    const chip = document.createElement('article');
+    chip.className = 'health-chip';
+    chip.innerHTML = `
+      <h3>${item.label}</h3>
+      <div class="connection-status">
+        <div class="status-indicator ${live ? 'online' : ''}" style="${live ? '' : 'background:#ef4444'}"></div>
+        <span>${live ? 'חי / מוכן' : item.error ?? 'דורש הגדרה'}</span>
+      </div>
+      ${item.count != null ? `<p class="fact-detail">${item.count} קבצים</p>` : ''}
+      ${item.version ? `<p class="fact-detail">${item.version}</p>` : ''}
+    `;
+    root.appendChild(chip);
+  });
+}
+
+function renderDeskGallery(gallery) {
+  const root = document.getElementById('desk-gallery');
+  root.innerHTML = '';
+  const items = gallery?.items ?? [];
+  if (!items.length) {
+    root.innerHTML = '<p class="muted">אין תמונות עדיין — סרוק ספרייה או רנדר ריל</p>';
+    return;
+  }
+  items.forEach((item) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'gallery-card';
+    const src = `${item.previewUrl || item.mediaUrl}?t=${encodeURIComponent(item.mtime || '')}`;
+    card.innerHTML = `
+      <div class="gallery-thumb ${item.kind === 'video' ? 'is-video' : ''}">
+        <img src="${src}" alt="${item.name}">
+        <span class="gallery-badge">${item.kind === 'video' ? '🎬 ריל 9:16' : '🖼 תמונה'}</span>
+      </div>
+      <p>${item.name}</p>
+    `;
+    card.addEventListener('click', () => openLightbox(item));
+    root.appendChild(card);
+  });
+}
+
+function renderDeskLists(desk) {
+  const pendingRoot = document.getElementById('desk-pending');
+  const radarRoot = document.getElementById('desk-radar');
+  pendingRoot.innerHTML = '<h2 class="desk-section-title">ממתינים לאישור</h2>';
+  if (!desk.pending?.length) {
+    pendingRoot.innerHTML += '<p class="muted">אין סרטונים בתור</p>';
+  } else {
+    desk.pending.forEach((item) => {
+      const article = document.createElement('article');
+      article.textContent = `${item.title} · ${item.duration ?? ''} · ${item.format ?? '9:16'}`;
+      pendingRoot.appendChild(article);
+    });
+  }
+
+  radarRoot.innerHTML = '<h2 class="desk-section-title">רדאר השראה</h2>';
+  if (!desk.radar?.length) {
+    radarRoot.innerHTML += '<p class="muted">אין פריטי רדאר — לחץ סרוק בטאב הרדאר</p>';
+    return;
+  }
+  desk.radar.forEach((item) => {
+    const article = document.createElement('article');
+    article.innerHTML = `<strong>${item.artist}</strong> · ${item.outlierLabel}<br><span class="muted">${item.hookText}</span>`;
+    radarRoot.appendChild(article);
+  });
+}
+
+async function loadDeskPanel() {
+  try {
+    const desk = await api.getDesk();
+    const scanned = desk.stats?.scannedAt
+      ? new Date(desk.stats.scannedAt).toLocaleString('he-IL')
+      : 'טרם נסרק';
+    document.getElementById('desk-subtitle').innerHTML =
+      `${desk.stats.files} קבצים · ${desk.stats.totalBytesLabel} · סריקה ${scanned} · <span dir="ltr">${desk.apiUrl}</span>`;
+    renderDeskFacts(desk.facts ?? []);
+    renderDeskHealth(desk.health ?? {});
+    renderDeskGallery(desk.gallery);
+    renderDeskLists(desk);
+    document.getElementById('desk-log').textContent = desk.log?.text || 'הלוג ריק';
+  } catch (error) {
+    document.getElementById('desk-log').textContent = error.message;
+    showToast(error.message);
+  }
 }
 
 function updatePublishButtonState() {
@@ -191,7 +336,7 @@ async function loadConnections() {
   grid.innerHTML = '';
 
   Object.entries(health).forEach(([, item]) => {
-    const live = Boolean(item.live ?? item.configured ?? item.cloudflared);
+    const live = engineIsLive(item);
     const card = document.createElement('div');
     card.className = 'connection-card';
     card.innerHTML = `
@@ -383,6 +528,24 @@ function setupActions() {
     await loadLibrary();
     showToast('סריקת ספרייה הושלמה');
   });
+  document.getElementById('btn-refresh-desk').addEventListener('click', loadDeskPanel);
+  document.getElementById('btn-scan-desk-library').addEventListener('click', async () => {
+    await api.scanLibrary();
+    await loadDeskPanel();
+    await loadLibrary();
+    showToast('הספרייה והפאנל עודכנו');
+  });
+  document.getElementById('lightbox-close').addEventListener('click', closeLightbox);
+  document.getElementById('lightbox').addEventListener('click', (event) => {
+    if (event.target.id === 'lightbox') {
+      closeLightbox();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      closeLightbox();
+    }
+  });
   document.getElementById('btn-play').addEventListener('click', () => {
     const selected = Number(document.getElementById('library-select').value || libraryIndex);
     playLibraryAt(selected);
@@ -447,6 +610,13 @@ window.addEventListener('DOMContentLoaded', () => {
   setupActions();
   setupPlayerWatchGate();
   setupDropZone();
+  loadDeskPanel();
   loadApprovalQueue();
   loadCreationLog();
+  deskTimer = setInterval(() => {
+    const deskOpen = document.getElementById('desk-tab')?.classList.contains('active');
+    if (deskOpen) {
+      loadDeskPanel();
+    }
+  }, 12000);
 });
