@@ -8,6 +8,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { classifyPath, isStudioProxyPath, STUDIO_PREFIXES } = require('./routes');
+const { safeCorsOrigin } = require('./cors-origin');
 const crypto = require('crypto');
 const {
   EXTRACT_PATTERNS,
@@ -699,4 +700,11 @@ test('patchServerSource escapes require paths containing apostrophes as valid JS
   const patchedRaw = patchServerSource(rawSrc, serverPath);
   assert.equal(patchedRaw.changed, true);
   assert.doesNotThrow(() => new vm.Script(patchedRaw.source));
+});
+
+test('safeCorsOrigin rebuilds loopback origins and uses the env allowlist entry', () => {
+  assert.equal(safeCorsOrigin('http://127.0.0.1:4000'), 'http://127.0.0.1:4000');
+  assert.equal(safeCorsOrigin('https://evil.example'), null);
+  assert.equal(safeCorsOrigin('https://evil.example', 'https://evil.example'), 'https://evil.example');
+  assert.equal(safeCorsOrigin('not a url'), null);
 });
