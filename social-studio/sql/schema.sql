@@ -50,7 +50,8 @@ CREATE TABLE IF NOT EXISTS campaigns (
   remix_from TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  published_at TEXT
+  published_at TEXT,
+  FOREIGN KEY (remix_from) REFERENCES campaigns(id) DEFERRABLE INITIALLY DEFERRED
 );
 
 CREATE TABLE IF NOT EXISTS publish_history (
@@ -67,11 +68,35 @@ CREATE TABLE IF NOT EXISTS publish_history (
 
 CREATE TABLE IF NOT EXISTS sync_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  direction TEXT NOT NULL, -- to_drive | from_drive | local_only
+  direction TEXT NOT NULL CHECK (direction IN ('to_drive', 'from_drive', 'local_only')),
   path TEXT,
   note TEXT,
   at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TRIGGER IF NOT EXISTS meta_touch
+AFTER UPDATE ON meta
+FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+  UPDATE meta SET updated_at = datetime('now') WHERE key = NEW.key;
+END;
+
+CREATE TRIGGER IF NOT EXISTS artists_touch
+AFTER UPDATE ON artists
+FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+  UPDATE artists SET updated_at = datetime('now') WHERE id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS campaigns_touch
+AFTER UPDATE ON campaigns
+FOR EACH ROW
+WHEN NEW.updated_at = OLD.updated_at
+BEGIN
+  UPDATE campaigns SET updated_at = datetime('now') WHERE id = NEW.id;
+END;
 
 CREATE INDEX IF NOT EXISTS idx_campaigns_status ON campaigns(status);
 CREATE INDEX IF NOT EXISTS idx_viral_artist ON viral_posts(artist_id);

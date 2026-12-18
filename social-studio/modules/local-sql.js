@@ -27,7 +27,7 @@ function sqliteAvailable() {
 
 function runSql(dbPath, sql) {
   const r = spawnSync('sqlite3', [dbPath], {
-    input: sql,
+    input: `PRAGMA foreign_keys = ON;\n${sql}`,
     encoding: 'utf8',
     timeout: 15000,
   });
@@ -80,7 +80,14 @@ function exportDump() {
 
 function importJsonIntoSqlite() {
   const init = ensureLocalDatabase();
-  if (init.mode !== 'sqlite') return init;
+  if (init.mode !== 'sqlite') {
+    return {
+      ...init,
+      ok: false,
+      imported: false,
+      error: 'sqlite3 לא ב-PATH — הייבוא לא רץ (schema-only אינו ייבוא שהצליח)',
+    };
+  }
 
   const watchlistResult = readJsonFile(path.join(DATA_DIR, 'watchlist.json'), []);
   const feedResult = readJsonFile(path.join(DATA_DIR, 'viral-feed.json'), []);
@@ -104,6 +111,8 @@ function importJsonIntoSqlite() {
   const feed = feedResult.value;
   const pending = pendingResult.value;
   const history = historyResult.value;
+  const artistIds = new Set(watchlist.map((a) => a.id || a.handle || a.name).filter(Boolean));
+  const campaignIds = new Set(pending.map((c) => c.id).filter(Boolean));
 
   const stmts = ['BEGIN;'];
   for (const a of watchlist) {
@@ -119,7 +128,7 @@ function importJsonIntoSqlite() {
     stmts.push(
       `INSERT OR REPLACE INTO viral_posts(id,artist_id,artist_name,platform,hook_text,style,views,outlier_score,raw_json) VALUES (${sqlQuote(
         p.id
-      )},${sqlQuote(p.artistId || '')},${sqlQuote(p.artist || '')},${sqlQuote(p.platform || '')},${sqlQuote(
+      )},${sqlQuoteOrNull(artistIds.has(p.artistId) ? p.artistId : null)},${sqlQuote(p.artist || '')},${sqlQuote(p.platform || '')},${sqlQuote(
         p.hookText || ''
       )},${sqlQuote(p.style || '')},${Number(p.views) || 0},${Number(p.outlierScore) || 0},${sqlQuote(JSON.stringify(p))});`
     );
@@ -132,15 +141,23 @@ function importJsonIntoSqlite() {
         c.duration || ''
       )},${sqlQuote(c.captionHe || '')},${sqlQuote(c.captionEn || '')},${sqlQuote(c.hashtags || '')},${sqlQuote(
         JSON.stringify(c.platforms || [])
-      )},${sqlQuote(c.videoPath || '')},${c.watchedOnce ? 1 : 0},${sqlQuote(c.remixFrom || '')},${sqlQuote(
+      )},${sqlQuote(c.videoPath || '')},${c.watchedOnce ? 1 : 0},${sqlQuoteOrNull(
+        campaignIds.has(c.remixFrom) ? c.remixFrom : null
+      )},${sqlQuote(
         c.createdAt || ''
       )},${sqlQuote(c.publishedAt || '')});`
     );
   }
+  let historySkipped = 0;
   for (const h of history) {
+    const campaignId = h.campaignId || h.id || '';
+    if (!campaignIds.has(campaignId)) {
+      historySkipped += 1;
+      continue;
+    }
     stmts.push(
       `INSERT INTO publish_history(campaign_id,title,platforms_json,dry_run,urls_json,published_at,server_job_id) VALUES (${sqlQuote(
-        h.id || h.campaignId || ''
+        campaignId
       )},${sqlQuote(h.title || '')},${sqlQuote(JSON.stringify(h.platforms || []))},${h.dryRun === false ? 0 : 1},${sqlQuote(
         JSON.stringify(h.urls || {})
       )},${sqlQuote(h.publishedAt || '')},${sqlQuote(h.serverJobId || '')});`
@@ -148,7 +165,18 @@ function importJsonIntoSqlite() {
   }
   stmts.push('COMMIT;');
   runSql(DB_PATH, stmts.join('\n'));
-  return { ok: true, mode: 'sqlite', imported: { artists: watchlist.length, feed: feed.length, campaigns: pending.length, history: history.length }, dbPath: DB_PATH };
+  return {
+    ok: true,
+    mode: 'sqlite',
+    imported: {
+      artists: watchlist.length,
+      feed: feed.length,
+      campaigns: pending.length,
+      history: history.length - historySkipped,
+      historySkipped,
+    },
+    dbPath: DB_PATH,
+  };
 }
 
 function readJson(filePath, fallback) {
@@ -174,6 +202,11 @@ function readJsonFile(filePath, fallback) {
 
 function sqlQuote(value) {
   return `'${String(value ?? '').replace(/'/g, "''")}'`;
+}
+
+function sqlQuoteOrNull(value) {
+  if (value === null || value === undefined || value === '') return 'NULL';
+  return sqlQuote(value);
 }
 
 function getLocalSqlStatus() {

@@ -166,10 +166,10 @@ function readBody(req, { maxBytes = MAX_BODY_BYTES } = {}) {
 
 function authOk(req, cfg) {
   const header = req.headers.authorization || '';
-  const expected = `Bearer ${cfg.sharedToken}`;
   if (!cfg.sharedToken || cfg.sharedToken === 'change-me-local-only') {
-    return header === expected;
+    return false;
   }
+  const expected = `Bearer ${cfg.sharedToken}`;
   try {
     const a = Buffer.from(header);
     const b = Buffer.from(expected);
@@ -195,6 +195,12 @@ function assertApprovedPayload(body) {
 }
 
 async function handlePublish(req, res, cfg) {
+  if (!cfg.sharedToken || cfg.sharedToken === 'change-me-local-only') {
+    return sendJson(res, 401, {
+      ok: false,
+      error: 'sharedToken עדיין ברירת המחדל change-me-local-only — החלף אותו לפני פרסום',
+    });
+  }
   if (!authOk(req, cfg)) {
     return sendJson(res, 401, { ok: false, error: 'Unauthorized — sharedToken לא תואם' });
   }
@@ -382,7 +388,8 @@ function createServer(cfg) {
         return handleHealth(req, res, cfg);
       }
       if (req.method === 'POST' && url.pathname === '/v1/publish') {
-        return handlePublish(req, res, cfg);
+        await handlePublish(req, res, cfg);
+        return;
       }
       if (req.method === 'GET' && url.pathname.startsWith('/media/')) {
         return handleMedia(req, res, url);

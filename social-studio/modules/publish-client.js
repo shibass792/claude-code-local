@@ -93,43 +93,69 @@ function postJson(urlString, body, headers = {}, timeoutMs = 4000) {
 
 function getJson(urlString, timeoutMs = 1200) {
   return new Promise((resolve) => {
+    const offline = (status) => resolve({ online: false, body: null, status });
     let url;
     try {
       url = new URL(urlString);
     } catch {
-      resolve({ online: false, body: null });
+      offline();
       return;
     }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      offline();
+      return;
+    }
+
+    let settled = false;
+    let deadline = null;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      if (deadline) clearTimeout(deadline);
+      resolve(value);
+    };
+
     const lib = url.protocol === 'https:' ? https : http;
-    const req = lib.get(
-      {
-        protocol: url.protocol,
-        hostname: url.hostname,
-        port: url.port || (url.protocol === 'https:' ? 443 : 80),
-        path: `${url.pathname}${url.search}`,
-        timeout: timeoutMs,
-      },
-      async (res) => {
-        try {
-          const data = await collectUtf8Body(res);
+    let req;
+    try {
+      req = lib.get(
+        {
+          protocol: url.protocol,
+          hostname: url.hostname,
+          port: url.port || (url.protocol === 'https:' ? 443 : 80),
+          path: `${url.pathname}${url.search}`,
+          timeout: timeoutMs,
+        },
+        async (res) => {
           try {
-            resolve({
-              online: res.statusCode === 200,
-              body: JSON.parse(data || '{}'),
-              status: res.statusCode,
-            });
+            const data = await collectUtf8Body(res);
+            try {
+              finish({
+                online: res.statusCode === 200,
+                body: JSON.parse(data || '{}'),
+                status: res.statusCode,
+              });
+            } catch {
+              finish({ online: res.statusCode === 200, body: null, status: res.statusCode });
+            }
           } catch {
-            resolve({ online: res.statusCode === 200, body: null, status: res.statusCode });
+            finish({ online: false, body: null });
           }
-        } catch {
-          resolve({ online: false, body: null });
         }
-      }
-    );
-    req.on('error', () => resolve({ online: false, body: null }));
+      );
+    } catch {
+      offline();
+      return;
+    }
+
+    deadline = setTimeout(() => {
+      req.destroy();
+      finish({ online: false, body: null });
+    }, timeoutMs);
+    req.on('error', () => finish({ online: false, body: null }));
     req.on('timeout', () => {
       req.destroy();
-      resolve({ online: false, body: null });
+      finish({ online: false, body: null });
     });
   });
 }
@@ -191,7 +217,7 @@ async function forwardApprovedCampaign(campaign, platforms, cfg = {}) {
   try {
     const res = await postJson(`${baseUrl}/v1/publish`, payload, headers, timeoutMs);
     return {
-      forwarded: res.status >= 200 && res.status < 300 && res.body?.ok !== false,
+      forwarded: res.status >= 200 && res.status < 300 && res.body?.ok === true,
       status: res.status,
       body: res.body,
       liveAttempted: live || res.body?.dryRun === false,
