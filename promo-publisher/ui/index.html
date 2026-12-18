@@ -44,6 +44,19 @@
           </div>
         </header>
 
+        <section class="desktop-card access-card" id="desktop-access">
+          <h2>גישה מפה — שולחן העבודה</h2>
+          <p class="muted">קישור מקומי לסטודיו. התקן קיצור על שולחן העבודה של Windows, או הורד קובץ .url ושמור אותו שם.</p>
+          <p class="access-url" id="desktop-access-url" dir="ltr">http://127.0.0.1:4051</p>
+          <div class="engine-actions">
+            <button class="btn btn-primary" id="btn-pin-desktop" type="button">התקן קיצור בשולחן העבודה</button>
+            <button class="btn btn-secondary" id="btn-copy-access" type="button">העתק קישור</button>
+            <a class="btn btn-secondary" id="btn-download-shortcut" href="/api/desktop/shortcut.url">הורד קיצור .url</a>
+            <a class="btn btn-secondary" id="btn-open-access" href="http://127.0.0.1:4051/" target="_blank" rel="noopener">פתח בדפדפן</a>
+          </div>
+          <p class="muted" id="desktop-access-status"></p>
+        </section>
+
         <div class="kpi-grid" id="kpi-grid"></div>
 
         <div class="desktop-columns">

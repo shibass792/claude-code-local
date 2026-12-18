@@ -36,6 +36,8 @@ npm run api
 
 Windows: `START-DESKTOP.cmd` או `START-ENGINES-API.cmd`
 
+קיצור לשולחן העבודה: `PIN-TO-DESKTOP.cmd` (או כפתור **התקן קיצור בשולחן העבודה** בפאנל). נוצרים `ShiBass שולחן עבודה.url` לדפדפן על `http://127.0.0.1:4051` ו-`ShiBass Social Studio.bat` ל-Electron.
+
 ## מבנה
 
 ```
@@ -62,6 +64,7 @@ promo-publisher/
 
 | פקודה | תיאור |
 |--------|--------|
+| `PIN-TO-DESKTOP.cmd` | קיצורי שולחן עבודה (Windows) |
 | `npm start` | דסקטופ + Engines API על 4051 |
 | `npm run api` | שרת HTTP בלבד (`http://127.0.0.1:4051`) |
 | `npm run radar:scan` | סריקת רדאר (CLI) |

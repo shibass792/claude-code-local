@@ -221,6 +221,36 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (route === 'GET /api/desktop/access') {
+    sendJson(res, 200, engines.desktopShortcut.getAccessInfo());
+    return;
+  }
+
+  if (route === 'GET /api/desktop/shortcut.url') {
+    const access = engines.desktopShortcut.getAccessInfo();
+    const body = engines.desktopShortcut.internetShortcutContents(access.url);
+    res.writeHead(200, {
+      'Content-Type': 'application/internet-shortcut; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${access.downloadFileName}"`,
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
+    });
+    res.end(body);
+    return;
+  }
+
+  if (route === 'POST /api/desktop/shortcut') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    sendJson(
+      res,
+      200,
+      engines.desktopShortcut.installShortcut({
+        desktopDir: body.desktopDir,
+      }),
+    );
+    return;
+  }
+
   if (route === 'GET /api/gallery') {
     sendJson(res, 200, engines.gallery.getIndexOrEmpty());
     return;

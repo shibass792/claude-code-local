@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('api', {
   getGallery: () => ipcRenderer.invoke('engines:gallery'),
   scanGallery: (roots) => ipcRenderer.invoke('engines:gallery-scan', roots),
   getInbox: () => ipcRenderer.invoke('engines:inbox'),
+  getDesktopAccess: () => ipcRenderer.invoke('engines:desktop-access'),
+  installDesktopShortcut: (input) => ipcRenderer.invoke('engines:desktop-shortcut', input),
   pathForDroppedFile: (file) => {
     const filePath = webUtils?.getPathForFile ? webUtils.getPathForFile(file) : file.path;
     return ipcRenderer.invoke('media:path-for-file', filePath);

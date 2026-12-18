@@ -177,6 +177,8 @@ ipcMain.handle('engines:desktop', async (_event, probe) =>
 ipcMain.handle('engines:gallery', async () => engines.gallery.getIndexOrEmpty());
 ipcMain.handle('engines:gallery-scan', async (_event, roots) => engines.gallery.scanGallery(roots));
 ipcMain.handle('engines:inbox', async () => engines.inbox.getStatus());
+ipcMain.handle('engines:desktop-access', async () => engines.desktopShortcut.getAccessInfo());
+ipcMain.handle('engines:desktop-shortcut', async () => engines.desktopShortcut.installShortcut());
 ipcMain.handle('media:path-for-file', async (_event, filePath) => {
   if (!filePath || !fs.existsSync(filePath)) {
     return { exists: false, path: null };

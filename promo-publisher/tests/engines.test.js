@@ -242,3 +242,45 @@ test('inbox HTTP start/status does not mass-render on empty watch', async () => 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test('desktop shortcut writes url and bat onto a target desktop folder', () => {
+  const desktopDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shibass-desktop-'));
+  const result = engines.desktopShortcut.installShortcut({
+    desktopDir,
+    url: 'http://127.0.0.1:4051',
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.url, 'http://127.0.0.1:4051');
+  const urlBody = fs.readFileSync(result.files.url, 'utf8');
+  assert.match(urlBody, /\[InternetShortcut\]/);
+  assert.match(urlBody, /URL=http:\/\/127\.0\.0\.1:4051/);
+  const batBody = fs.readFileSync(result.files.bat, 'utf8');
+  assert.match(batBody, /START-DESKTOP\.cmd/);
+  assert.equal(result.files.lnk, null);
+});
+
+test('desktop shortcut HTTP download and pin', async () => {
+  const desktopDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shibass-pin-http-'));
+  const { server, address } = await startApiServer({ port: 0, host: '127.0.0.1' });
+  try {
+    const fileRes = await fetch(`${address}/api/desktop/shortcut.url`);
+    assert.equal(fileRes.status, 200);
+    const body = await fileRes.text();
+    assert.match(body, /\[InternetShortcut\]/);
+    assert.match(body, /127\.0\.0\.1/);
+    const pinRes = await fetch(`${address}/api/desktop/shortcut`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ desktopDir }),
+    });
+    const pinned = await pinRes.json();
+    assert.equal(pinRes.status, 200);
+    assert.equal(pinned.ok, true);
+    assert.ok(fs.existsSync(pinned.files.url));
+    const accessRes = await fetch(`${address}/api/desktop/access`);
+    const access = await accessRes.json();
+    assert.ok(access.url.includes('127.0.0.1'));
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

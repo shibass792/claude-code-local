@@ -11,6 +11,7 @@ const instagram = require('./instagram-engine');
 const renderer = require('./video-renderer');
 const reelhook = require('./reelhook');
 const inbox = require('./inbox-watcher');
+const desktopShortcut = require('./desktop-shortcut');
 
 const PORTS_FILE = path.join(ROOT, '..', 'scripts', 'config', 'shibass-ports.json');
 const REGISTRY_FILE = path.join(ROOT, '..', 'scripts', 'config', 'shibass-service-registry.json');
@@ -225,6 +226,7 @@ async function getDesktopSnapshot({ probe = true } = {}) {
     },
     log: creationLog.readLog(12),
     inbox: inbox.getStatus(),
+    access: desktopShortcut.getAccessInfo(),
     services,
     watchlist,
     paths: {

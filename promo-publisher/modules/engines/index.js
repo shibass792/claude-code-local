@@ -6,6 +6,7 @@ const player = require('./universal-player');
 const gallery = require('./gallery');
 const desktopHub = require('./desktop-hub');
 const inbox = require('./inbox-watcher');
+const desktopShortcut = require('./desktop-shortcut');
 
 async function getEnginesStatus() {
   const [instagramStatus, ffmpeg, ollama, index] = await Promise.all([
@@ -34,6 +35,7 @@ async function getEnginesStatus() {
     },
     gallery: gallery.getIndexOrEmpty(),
     inbox: inbox.getStatus(),
+    access: desktopShortcut.getAccessInfo(),
   };
 }
 
@@ -46,5 +48,6 @@ module.exports = {
   gallery,
   desktopHub,
   inbox,
+  desktopShortcut,
   getEnginesStatus,
 };

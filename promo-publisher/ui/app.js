@@ -65,6 +65,9 @@ const httpApi = {
   scanGallery: (roots) =>
     httpJson('/api/gallery/scan', { method: 'POST', body: JSON.stringify({ roots }) }),
   getInbox: () => httpJson('/api/inbox'),
+  getDesktopAccess: () => httpJson('/api/desktop/access'),
+  installDesktopShortcut: (input) =>
+    httpJson('/api/desktop/shortcut', { method: 'POST', body: JSON.stringify(input ?? {}) }),
 };
 
 function client() {
@@ -281,6 +284,39 @@ function renderDesktopTracks(player) {
   list.innerHTML = tracks.map((track) => `<li>${track.name}</li>`).join('');
 }
 
+function shortcutDownloadHref() {
+  return `${apiBase()}/api/desktop/shortcut.url`;
+}
+
+function renderDesktopAccess(access) {
+  const url = access?.url || `${apiBase() || 'http://127.0.0.1:4051'}`;
+  const urlEl = document.getElementById('desktop-access-url');
+  const statusEl = document.getElementById('desktop-access-status');
+  const openEl = document.getElementById('btn-open-access');
+  const downloadEl = document.getElementById('btn-download-shortcut');
+  if (urlEl) {
+    urlEl.textContent = url;
+  }
+  if (openEl) {
+    openEl.href = url.endsWith('/') ? url : `${url}/`;
+  }
+  if (downloadEl) {
+    downloadEl.href = shortcutDownloadHref();
+  }
+  if (!statusEl) {
+    return;
+  }
+  const installed = access?.installed;
+  if (installed?.url || installed?.bat || installed?.lnk) {
+    statusEl.textContent = `קיצור מותקן ב-${access.desktopDir}`;
+    return;
+  }
+  statusEl.textContent =
+    access?.platform === 'win32'
+      ? 'אין קיצור עדיין — לחץ התקן, או הרץ PIN-TO-DESKTOP.cmd'
+      : 'ב-Windows: PIN-TO-DESKTOP.cmd. מכאן אפשר להוריד קובץ .url לשולחן העבודה.';
+}
+
 async function loadDesktopHub(options = {}) {
   const stamp = document.getElementById('desktop-stamp');
   if (!options.quiet) {
@@ -297,6 +333,7 @@ async function loadDesktopHub(options = {}) {
     renderGallery(snapshot.gallery);
     renderServices(snapshot.services);
     renderDesktopTracks(snapshot.player);
+    renderDesktopAccess(snapshot.access);
     document.getElementById('desktop-log').textContent = formatLogEntries(snapshot.log);
     const generated = new Date(snapshot.generatedAt);
     const inbox = snapshot.inbox;
@@ -741,6 +778,46 @@ function setupActions() {
     await importAndRender(file);
   });
 
+  document.getElementById('btn-pin-desktop').addEventListener('click', async () => {
+    try {
+      const result = await client().installDesktopShortcut({});
+      renderDesktopAccess({
+        url: result.url,
+        desktopDir: result.desktopDir,
+        platform: navigator.platform,
+        installed: {
+          url: Boolean(result.files?.url),
+          bat: Boolean(result.files?.bat),
+          lnk: Boolean(result.files?.lnk),
+        },
+      });
+      showToast(`קיצור נשמר ב-${result.desktopDir}`);
+    } catch (error) {
+      showToast(error.message);
+    }
+  });
+  document.getElementById('btn-copy-access').addEventListener('click', async () => {
+    const url = document.getElementById('desktop-access-url')?.textContent?.trim();
+    if (!url) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('הקישור הועתק');
+    } catch {
+      showToast(url);
+    }
+  });
+  document.getElementById('btn-open-access').addEventListener('click', (event) => {
+    const url = document.getElementById('desktop-access-url')?.textContent?.trim();
+    if (!url) {
+      return;
+    }
+    if (window.api?.openExternal) {
+      event.preventDefault();
+      window.api.openExternal(url);
+    }
+  });
   document.getElementById('btn-refresh-desktop').addEventListener('click', loadDesktopHub);
   document.getElementById('btn-scan-gallery').addEventListener('click', async () => {
     const index = await client().scanGallery();
