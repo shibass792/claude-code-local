@@ -11,6 +11,7 @@ const { URL } = require('node:url');
 const {
   isAllowedOrigin: originIsAllowed,
   corsHeadersFor: buildCorsHeaders,
+  extractBearerToken,
 } = require('../tools/os-bridge/cors-origin');
 
 const radar = require('./modules/radar');
@@ -130,9 +131,8 @@ function corsHeadersFor(req) {
 }
 
 function isAuthorizedOperator(req) {
-  const trimmedAuth = String(req?.headers?.authorization || '').trim();
-  const match = /^Bearer\s+([^\r\n]+)$/i.exec(trimmedAuth);
-  const supplied = match ? match[1].trim() : String(req?.headers?.['x-studio-token'] || '').trim();
+  const supplied = extractBearerToken(req?.headers?.authorization)
+    || String(req?.headers?.['x-studio-token'] || '').trim();
   const expected = getOperatorToken();
   if (!supplied || !expected) {
     return false;

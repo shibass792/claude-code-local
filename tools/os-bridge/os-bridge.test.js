@@ -8,7 +8,7 @@ const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { classifyPath, isStudioProxyPath, STUDIO_PREFIXES } = require('./routes');
-const { safeCorsOrigin } = require('./cors-origin');
+const { safeCorsOrigin, extractBearerToken } = require('./cors-origin');
 const crypto = require('crypto');
 const {
   EXTRACT_PATTERNS,
@@ -707,4 +707,11 @@ test('safeCorsOrigin rebuilds loopback origins and uses the env allowlist entry'
   assert.equal(safeCorsOrigin('https://evil.example'), null);
   assert.equal(safeCorsOrigin('https://evil.example', 'https://evil.example'), 'https://evil.example');
   assert.equal(safeCorsOrigin('not a url'), null);
+});
+
+test('extractBearerToken reads the token without a backtracking regex', () => {
+  assert.equal(extractBearerToken('Bearer secret-key'), 'secret-key');
+  assert.equal(extractBearerToken('bearer  spaced '), 'spaced');
+  assert.equal(extractBearerToken('Basic abc'), '');
+  assert.equal(extractBearerToken(''), '');
 });

@@ -6,6 +6,7 @@ const { URL } = require('node:url');
 const {
   isAllowedOrigin: originIsAllowed,
   corsHeadersFor: buildCorsHeaders,
+  extractBearerToken,
 } = require('./cors-origin');
 const {
   STUDIO_PREFIXES,
@@ -38,11 +39,8 @@ function corsHeadersFor(req) {
 }
 
 function isWriteAuthorized(req) {
-  const trimmedAuth = String(req?.headers?.authorization || '').trim();
-  const match = /^Bearer\s+([^\r\n]+)$/i.exec(trimmedAuth);
-  const supplied = match
-    ? match[1].trim()
-    : String(req?.headers?.['x-os-bridge-token'] || req?.headers?.['x-studio-token'] || '').trim();
+  const supplied = extractBearerToken(req?.headers?.authorization)
+    || String(req?.headers?.['x-os-bridge-token'] || req?.headers?.['x-studio-token'] || '').trim();
   const expected = getBridgeToken();
   if (!supplied || !expected) {
     return false;

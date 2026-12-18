@@ -1,7 +1,5 @@
 'use strict';
 
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
-
 function resolveProtocol(rawProtocol) {
   if (rawProtocol === 'https:') {
     return 'https:';
@@ -12,9 +10,22 @@ function resolveProtocol(rawProtocol) {
   return null;
 }
 
-function formatLoopbackOrigin(protocol, hostname, rawPort) {
+function loopbackHostLiteral(hostname) {
+  if (hostname === '127.0.0.1') {
+    return '127.0.0.1';
+  }
+  if (hostname === 'localhost') {
+    return 'localhost';
+  }
+  if (hostname === '[::1]') {
+    return '[::1]';
+  }
+  return null;
+}
+
+function formatLoopbackOrigin(protocol, hostLiteral, rawPort) {
   if (!rawPort) {
-    return `${protocol}//${hostname}`;
+    return `${protocol}//${hostLiteral}`;
   }
   const portMatch = /^\d{1,5}$/.exec(String(rawPort));
   if (!portMatch) {
@@ -24,7 +35,7 @@ function formatLoopbackOrigin(protocol, hostname, rawPort) {
   if (port < 1 || port > 65535) {
     return null;
   }
-  return `${protocol}//${hostname}:${portMatch[0]}`;
+  return `${protocol}//${hostLiteral}:${port}`;
 }
 
 function safeCorsOrigin(originHeader, extraEnv) {
@@ -41,8 +52,9 @@ function safeCorsOrigin(originHeader, extraEnv) {
   if (!protocol) {
     return null;
   }
-  if (LOOPBACK_HOSTS.has(parsed.hostname)) {
-    return formatLoopbackOrigin(protocol, parsed.hostname, parsed.port);
+  const hostLiteral = loopbackHostLiteral(parsed.hostname);
+  if (hostLiteral) {
+    return formatLoopbackOrigin(protocol, hostLiteral, parsed.port);
   }
   const extra = String(extraEnv || '')
     .split(',')
@@ -53,6 +65,18 @@ function safeCorsOrigin(originHeader, extraEnv) {
 
 function isAllowedOrigin(origin, extraEnv) {
   return Boolean(safeCorsOrigin(origin, extraEnv));
+}
+
+function extractBearerToken(authorizationHeader) {
+  const trimmed = String(authorizationHeader || '').trim();
+  const prefix = 'bearer ';
+  if (trimmed.length <= prefix.length) {
+    return '';
+  }
+  if (trimmed.slice(0, prefix.length).toLowerCase() !== prefix) {
+    return '';
+  }
+  return trimmed.slice(prefix.length).trim();
 }
 
 function corsHeadersFor(req, extraEnv, extraAllowHeaders) {
@@ -72,5 +96,6 @@ function corsHeadersFor(req, extraEnv, extraAllowHeaders) {
 module.exports = {
   safeCorsOrigin,
   isAllowedOrigin,
+  extractBearerToken,
   corsHeadersFor,
 };

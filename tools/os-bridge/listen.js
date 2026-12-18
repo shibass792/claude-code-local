@@ -75,5 +75,5 @@ async function runCli() {
 }
 
 if (require.main === module) {
-  runCli();
+  void runCli();
 }
