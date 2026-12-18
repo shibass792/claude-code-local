@@ -210,15 +210,9 @@ function getPublishHistory() {
   }));
 }
 
-function getConnectionHealth() {
-  return {
-    instagram: { connected: false, mode: 'token-required', label: 'Meta Graph API' },
-    facebook: { connected: false, mode: 'token-required', label: 'Meta Graph API' },
-    tiktok: { connected: false, mode: 'draft-inbox', label: 'TikTok Content Posting API' },
-    tunnel: { connected: false, mode: 'on-demand', label: 'HTTPS temp tunnel (Cloudflare/ngrok)' },
-    ollama: { connected: false, mode: 'optional', label: 'Local LLM captions' },
-    localEngine: { connected: true, mode: 'ready', label: 'Local approval engine' },
-  };
+async function getConnectionHealth() {
+  const systemHealth = require('./system-health');
+  return systemHealth.getConnectionHealth();
 }
 
 module.exports = {

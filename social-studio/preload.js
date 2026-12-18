@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('api', {
   approveAndPublish: (campaignData) => ipcRenderer.invoke('approval:approve-and-publish', campaignData),
   getHistory: () => ipcRenderer.invoke('approval:history'),
   getConnections: () => ipcRenderer.invoke('system:connections'),
+  getSystemHealth: () => ipcRenderer.invoke('system:health'),
+  repairLocalSystems: () => ipcRenderer.invoke('system:repair'),
   listTemplates: () => ipcRenderer.invoke('create:templates'),
   createFromTemplate: (options) => ipcRenderer.invoke('create:from-template', options),
   createFromRadar: (trend) => ipcRenderer.invoke('create:from-radar', trend),

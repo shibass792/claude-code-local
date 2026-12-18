@@ -1,0 +1,32 @@
+{
+  "instagram": {
+    "enabled": false,
+    "accessToken": "",
+    "pageId": "",
+    "note": "Meta Graph API — Instagram Reels publish"
+  },
+  "facebook": {
+    "enabled": false,
+    "accessToken": "",
+    "pageId": "",
+    "note": "Meta Graph API — Facebook Page/Reels"
+  },
+  "tiktok": {
+    "enabled": false,
+    "accessToken": "",
+    "openId": "",
+    "note": "TikTok Content Posting API (draft inbox)"
+  },
+  "tunnel": {
+    "provider": "cloudflare",
+    "enabled": false,
+    "binary": "",
+    "note": "Temporary HTTPS URL for Meta media fetch"
+  },
+  "ollama": {
+    "enabled": true,
+    "baseUrl": "http://127.0.0.1:11434",
+    "model": "",
+    "note": "Local captions (optional)"
+  }
+}

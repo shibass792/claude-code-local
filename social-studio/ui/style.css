@@ -354,6 +354,76 @@ textarea:focus, input:focus, select:focus {
 .empty-state p { margin: 0; color: var(--muted); }
 .hidden { display: none !important; }
 
+/* —— System health / connections board —— */
+.head-actions { display: flex; align-items: center; gap: 12px; }
+.health-overview { margin: 0 0 12px; font-size: 0.92rem; }
+.health-grid, .connections-grid.health-full {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.health-card {
+  background: var(--panel-solid);
+  border: 1px solid rgba(61, 231, 255, 0.16);
+  border-radius: 6px;
+  padding: 12px;
+  display: grid;
+  gap: 6px;
+}
+.health-card.status-ok { box-shadow: inset 0 -2px 0 var(--ok); }
+.health-card.status-warn { box-shadow: inset 0 -2px 0 var(--amber); }
+.health-card.status-down { box-shadow: inset 0 -2px 0 var(--danger); }
+.health-card.status-blocked { box-shadow: inset 0 -2px 0 rgba(126, 184, 200, 0.7); }
+.health-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: start;
+}
+.health-top strong { font-family: var(--font-display); font-size: 0.88rem; }
+.status-pill {
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
+  border: 1px solid rgba(61, 231, 255, 0.25);
+  color: var(--muted);
+}
+.status-ok .status-pill { color: var(--ok); border-color: rgba(61, 255, 181, 0.4); }
+.status-warn .status-pill { color: var(--amber); border-color: rgba(240, 180, 41, 0.4); }
+.status-down .status-pill { color: var(--danger); border-color: rgba(255, 93, 122, 0.45); }
+.status-blocked .status-pill { color: var(--muted); }
+.health-en { margin: 0; font-size: 0.78rem; }
+.health-detail { margin: 0; font-size: 0.86rem; color: var(--ink); }
+.health-meta, .health-fix { margin: 0; font-size: 0.78rem; color: var(--muted); }
+.health-meta code {
+  color: var(--cyan);
+  font-size: 0.72rem;
+  word-break: break-all;
+}
+.health-fix span, .health-meta span { color: var(--cyan-dim); }
+.health-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.legend-item {
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid rgba(61, 231, 255, 0.12);
+  border-radius: 4px;
+  display: grid;
+  gap: 2px;
+  font-size: 0.82rem;
+}
+.legend-item strong { font-size: 0.85rem; }
+.legend-item.status-ok strong { color: var(--ok); }
+.legend-item.status-warn strong { color: var(--amber); }
+.legend-item.status-down strong { color: var(--danger); }
+.legend-item.status-blocked strong { color: var(--muted); }
+
 /* —— Desk command-center panel —— */
 .dash-head {
   display: flex;

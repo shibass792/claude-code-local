@@ -58,8 +58,8 @@ describe('radar visuals wiring', () => {
 });
 
 describe('dashboard desk panel', () => {
-  it('aggregates stats, artists with images, winners and templates', () => {
-    const panel = dashboard.getDeskPanel();
+  it('aggregates stats, artists with images, winners and templates', async () => {
+    const panel = await dashboard.getDeskPanel();
     assert.equal(panel.brand.name, 'ShiBass');
     assert.ok(panel.stats.watchedArtists >= 1);
     assert.ok(panel.stats.scannedPosts >= 1);
@@ -68,6 +68,7 @@ describe('dashboard desk panel', () => {
     assert.ok(Array.isArray(panel.templates) && panel.templates.length >= 5);
     assert.ok(panel.templates[0].posterImage);
     assert.ok(panel.generatedAt);
+    assert.ok(panel.health?.components?.length >= 10);
   });
 
   it('templates from factory include poster images on disk', () => {

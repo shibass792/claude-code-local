@@ -6,6 +6,7 @@ const radar = require('./modules/radar');
 const approvalEngine = require('./modules/approval-publisher');
 const campaignFactory = require('./modules/campaign-factory');
 const dashboard = require('./modules/dashboard');
+const systemHealth = require('./modules/system-health');
 
 let mainWindow = null;
 
@@ -58,6 +59,17 @@ app.on('window-all-closed', () => {
 
 ipcMain.handle('dashboard:get', async () => {
   return dashboard.getDeskPanel();
+});
+
+ipcMain.handle('system:health', async () => {
+  return systemHealth.buildHealthReport();
+});
+
+ipcMain.handle('system:repair', async () => {
+  const result = systemHealth.repairLocalSystems();
+  const health = await systemHealth.buildHealthReport();
+  notify('ShiBass — תיקון מקומי', `${result.actions.filter((a) => a.ok).length} פעולות הושלמו`);
+  return { ...result, health };
 });
 
 ipcMain.handle('radar:get-trends', async (_event, options) => {

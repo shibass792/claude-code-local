@@ -137,9 +137,9 @@ function renderStatCards(stats) {
     { label: 'ממתינים לאישור', value: stats.pendingApprovals, tone: 'cyan' },
     { label: 'אמנים במעקב', value: stats.watchedArtists, tone: 'cyan' },
     { label: 'תבניות מנצחות', value: stats.winningTemplates, tone: 'amber' },
-    { label: 'פוסטים שנסרקו', value: stats.scannedPosts, tone: 'cyan' },
-    { label: 'פורסמו (dry-run)', value: stats.publishedTotal, tone: 'ok' },
-    { label: 'חיבורים מוכנים', value: `${stats.connectionsReady}/${stats.connectionsTotal}`, tone: 'amber' },
+    { label: 'עובדים', value: `${stats.connectionsReady}/${stats.connectionsTotal}`, tone: 'ok' },
+    { label: 'חסומים לפרסום חי', value: stats.connectionsBlocked || 0, tone: 'amber' },
+    { label: 'פורסמו (dry-run)', value: stats.publishedTotal, tone: stats.publishReady ? 'ok' : 'cyan' },
   ];
 
   $('dash-stats').innerHTML = items
@@ -151,6 +151,72 @@ function renderStatCards(stats) {
       </article>`
     )
     .join('');
+}
+
+function statusLabel(status) {
+  if (status === 'ok') return 'עובד';
+  if (status === 'warn') return 'חלקי';
+  if (status === 'down') return 'לא עובד';
+  if (status === 'blocked') return 'חסום';
+  return status || '—';
+}
+
+function renderHealthCards(components, targetId) {
+  const el = $(targetId);
+  if (!el) return;
+  if (!components?.length) {
+    el.innerHTML = '<p class="muted empty-inline">אין נתוני בריאות.</p>';
+    return;
+  }
+
+  el.innerHTML = components
+    .map(
+      (c) => `
+      <article class="health-card status-${escapeHtml(c.status)}">
+        <div class="health-top">
+          <strong>${escapeHtml(c.nameHe || c.labelHe || c.id)}</strong>
+          <span class="status-pill">${escapeHtml(c.summary || statusLabel(c.status))}</span>
+        </div>
+        <p class="health-en muted" dir="ltr">${escapeHtml(c.nameEn || c.label || '')}</p>
+        <p class="health-detail">${escapeHtml(c.detail || '')}</p>
+        <p class="health-meta"><span>מיקום:</span> <code dir="ltr">${escapeHtml(c.location || '')}</code></p>
+        <p class="health-fix"><span>תיקון:</span> ${escapeHtml(c.fix || '—')}</p>
+      </article>`
+    )
+    .join('');
+}
+
+function renderHealthOverview(health) {
+  const el = $('health-overview');
+  if (!el || !health?.overview) return;
+  const o = health.overview;
+  el.textContent = `עובדים ${o.working} · חלקי ${o.warn} · לא עובד ${o.down} · חסום לפרסום חי ${o.blocked} · מוכן מקומית: ${o.localReady ? 'כן' : 'לא'} · מוכן לפרסום חי: ${o.publishReady ? 'כן' : 'לא'}`;
+}
+
+function renderLegend(legend) {
+  const el = $('health-legend');
+  if (!el) return;
+  el.innerHTML = (legend || [])
+    .map(
+      (l) => `
+      <div class="legend-item status-${escapeHtml(l.status)}">
+        <strong>${escapeHtml(l.labelHe)}</strong>
+        <span>${escapeHtml(l.meaning)}</span>
+      </div>`
+    )
+    .join('');
+}
+
+async function runRepair(messageEl) {
+  if (!window.api?.repairLocalSystems) return;
+  const res = await window.api.repairLocalSystems();
+  const okCount = (res.actions || []).filter((a) => a.ok).length;
+  const lines = (res.actions || []).map((a) => `${a.ok ? '✓' : '!'} ${a.message}`).join(' · ');
+  setMessage(messageEl, `תוקן מקומית (${okCount}): ${lines}`, res.success ? 'ok' : 'error');
+  await loadDashboard();
+  if ($('connections-tab')?.classList.contains('active')) {
+    await loadConnections();
+  }
 }
 
 function renderPendingRail(items) {
@@ -286,11 +352,20 @@ async function loadDashboard() {
   $('dash-tagline').textContent = data.brand?.tagline || '';
   $('queue-count').textContent = `${data.stats.pendingApprovals} בתור`;
   renderStatCards(data.stats);
+  renderHealthOverview(data.health);
+  renderHealthCards(data.health?.components || data.connections || [], 'dash-health');
   renderPendingRail(data.pending);
   renderWinnerRail(data.winners);
   renderArtists(data.artists);
   renderHistoryVisual(data.history);
   renderTemplates(data.templates);
+
+  const engine = $('engine-status');
+  if (engine) {
+    engine.textContent = data.stats.localReady
+      ? 'מנוע מקומי מוכן'
+      : 'מנוע מקומי — יש רכיבים לתיקון';
+  }
 }
 
 async function loadRadar() {
@@ -359,22 +434,13 @@ async function loadTemplates() {
 
 async function loadConnections() {
   if (!window.api) return;
-  const health = await window.api.getConnections();
+  const report = window.api.getSystemHealth
+    ? await window.api.getSystemHealth()
+    : (await window.api.getConnections())._report;
   const history = await window.api.getHistory();
-  const list = $('connections-list');
-  list.innerHTML = '';
 
-  Object.entries(health).forEach(([key, info]) => {
-    const card = document.createElement('article');
-    card.className = 'connection-card';
-    const ready = Boolean(info.connected);
-    card.innerHTML = `
-      <div class="name">${escapeHtml(key)}</div>
-      <div class="pill ${ready ? 'ready' : 'missing'}">${ready ? 'READY' : 'NEEDS SETUP'}</div>
-      <p class="muted">${escapeHtml(info.label)} · ${escapeHtml(info.mode)}</p>
-    `;
-    list.appendChild(card);
-  });
+  renderLegend(report?.legend || []);
+  renderHealthCards(report?.components || [], 'connections-list');
 
   const historyList = $('history-list');
   if (!history.length) {
@@ -433,6 +499,8 @@ function wireEvents() {
   });
 
   $('btn-refresh-dash').addEventListener('click', () => loadDashboard());
+  $('btn-repair-local')?.addEventListener('click', () => runRepair($('repair-message')));
+  $('btn-repair-connections')?.addEventListener('click', () => runRepair($('repair-message') || $('engine-status')));
   $('btn-approve').addEventListener('click', approveCurrent);
   $('btn-reject').addEventListener('click', rejectCurrent);
   $('btn-mark-watched').addEventListener('click', markCurrentWatched);

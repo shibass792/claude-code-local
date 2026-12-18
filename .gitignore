@@ -11,4 +11,5 @@ __pycache__/
 orchestrator.key
 social-studio/node_modules/
 social-studio/output/
+social-studio/config/connections.json
 social-studio/*.log
