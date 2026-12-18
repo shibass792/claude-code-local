@@ -20,16 +20,16 @@ function switchTab(tabId) {
   document.querySelector(`[data-tab="${tabId}"]`)?.classList.add('active');
 
   if (tabId === 'radar-tab') {
-    loadRadarData();
+    void loadRadarData();
   }
   if (tabId === 'approval-tab') {
-    loadApprovalQueue();
+    void loadApprovalQueue();
   }
   if (tabId === 'history-tab') {
-    loadHistory();
+    void loadHistory();
   }
   if (tabId === 'connections-tab') {
-    loadConnections();
+    void loadConnections();
   }
 }
 
@@ -302,5 +302,5 @@ window.addEventListener('DOMContentLoaded', () => {
   setupActions();
   setupPlayerWatchGate();
   setupDropZone();
-  loadApprovalQueue();
+  void loadApprovalQueue();
 });

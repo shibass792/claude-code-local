@@ -86,15 +86,22 @@ function getSampleFeed(watchlist) {
   );
 }
 
-async function tryYtDlpScan(handle) {
+async function isYtDlpAvailable() {
   try {
     await execFileAsync('yt-dlp', ['--version']);
+    return true;
   } catch {
+    return false;
+  }
+}
+
+/** @returns {Promise<object[]|null>} posts, or null when yt-dlp is missing */
+async function fetchArtistPosts(_handle) {
+  if (!(await isYtDlpAvailable())) {
     return null;
   }
-
   // Placeholder: real scraping would pull recent shorts/reels metadata.
-  return null;
+  return [];
 }
 
 async function scanWatchlist() {
@@ -102,8 +109,8 @@ async function scanWatchlist() {
   const collected = [];
 
   for (const artist of watchlist) {
-    const scraped = await tryYtDlpScan(artist.handle);
-    if (scraped?.length) {
+    const scraped = await fetchArtistPosts(artist.handle);
+    if (Array.isArray(scraped) && scraped.length) {
       collected.push(...scraped.map((post) => analyzePost(artist, post)));
     }
   }

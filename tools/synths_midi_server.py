@@ -53,9 +53,12 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             self._send_json(400, {"ok": False, "error": "invalid_json"})
             return
-        # Hook: send MIDI to DAW here
-        print(f"[midi] note request: {data}")
-        self._send_json(200, {"ok": True, "received": data})
+        # Hook: send MIDI to DAW here (do not echo raw client JSON in the response)
+        if not isinstance(data, dict):
+            self._send_json(400, {"ok": False, "error": "invalid_payload"})
+            return
+        print(f"[midi] note request keys: {sorted(data.keys())}")
+        self._send_json(200, {"ok": True, "queued": True})
 
 
 def main() -> None:
