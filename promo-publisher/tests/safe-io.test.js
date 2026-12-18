@@ -1,19 +1,28 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('path');
+const path = require('node:path');
+const fs = require('node:fs');
 const {
-  resolveTrustedMediaPath,
+  resolveTrustedRelativeVideoPath,
   assertLoopbackHttpUrl,
   assertAllowedExternalUrl,
 } = require('../modules/safe-io');
+const { sanitizeRelativePath } = require('../modules/store');
 
-test('resolveTrustedMediaPath allows files under promo-publisher root', () => {
-  const pkg = path.join(__dirname, '..', 'package.json');
-  assert.equal(resolveTrustedMediaPath(pkg), path.resolve(pkg));
+test('sanitizeRelativePath rejects traversal segments', () => {
+  assert.equal(sanitizeRelativePath('../evil.mp4'), null);
+  assert.equal(sanitizeRelativePath('output/ok.mp4'), 'output/ok.mp4');
 });
 
-test('resolveTrustedMediaPath rejects paths outside allowed roots', () => {
-  assert.throws(() => resolveTrustedMediaPath('/etc/passwd'), /outside allowed/);
+test('resolveTrustedRelativeVideoPath allows files under promo-publisher root', () => {
+  const rel = 'package.json';
+  const resolved = resolveTrustedRelativeVideoPath(rel);
+  assert.equal(resolved, path.resolve(path.join(__dirname, '..'), rel));
+  assert.equal(fs.existsSync(resolved), true);
+});
+
+test('resolveTrustedRelativeVideoPath rejects paths outside allowed roots', () => {
+  assert.throws(() => resolveTrustedRelativeVideoPath('../../../etc/passwd'), /Invalid media/);
 });
 
 test('assertLoopbackHttpUrl accepts local static server URL', () => {

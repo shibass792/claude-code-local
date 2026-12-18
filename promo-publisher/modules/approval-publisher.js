@@ -133,7 +133,7 @@ async function publishCampaign(campaignData) {
   let publicVideoUrl = null;
 
   if (hasVideo) {
-    tunnelHandle = await createTemporaryPublicUrl(videoPath);
+    tunnelHandle = await createTemporaryPublicUrl(campaignData.videoPath);
     publicVideoUrl = tunnelHandle.url;
   }
 

@@ -12,5 +12,4 @@ contextBridge.exposeInMainWorld('api', {
   resolveMediaPath: (relativePath) => ipcRenderer.invoke('media:resolve-path', relativePath),
   approveAndPublish: (campaignData) =>
     ipcRenderer.invoke('approval:approve-and-publish', campaignData),
-  openExternal: (url) => ipcRenderer.invoke('shell:open-external', url),
 });

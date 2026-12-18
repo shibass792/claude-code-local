@@ -2,10 +2,7 @@ const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const {
-  resolveTrustedMediaPath,
-  assertLoopbackHttpUrl,
-} = require('./safe-io');
+const { resolveTrustedRelativeVideoPath, assertLoopbackHttpUrl } = require('./safe-io');
 
 const DEFAULT_PORT = 17890;
 
@@ -44,12 +41,8 @@ function closeHttpServer(server) {
   });
 }
 
-function startStaticServer(filePath, port = DEFAULT_PORT) {
-  const resolvedPath = resolveTrustedMediaPath(filePath);
-  if (!fs.existsSync(resolvedPath)) {
-    throw new Error(`Media file not found: ${resolvedPath}`);
-  }
-
+function startStaticServer(relativeVideoPath, port = DEFAULT_PORT) {
+  const resolvedPath = resolveTrustedRelativeVideoPath(relativeVideoPath);
   const fileName = path.basename(resolvedPath);
   const server = http.createServer((_req, res) => {
     res.writeHead(200, { 'Content-Type': 'video/mp4' });
@@ -142,13 +135,15 @@ function startCloudflared(localUrl) {
   });
 }
 
-async function createTemporaryPublicUrl(filePath) {
-  const local = await startStaticServer(filePath);
+async function createTemporaryPublicUrl(relativeVideoPath) {
+  const resolvedPath = resolveTrustedRelativeVideoPath(relativeVideoPath);
+  const fileName = path.basename(resolvedPath);
+  const local = await startStaticServer(relativeVideoPath);
   const tunnel = await startCloudflared(local.localUrl);
 
   if (tunnel?.publicUrl) {
     return {
-      url: `${tunnel.publicUrl}/${path.basename(filePath)}`,
+      url: `${tunnel.publicUrl}/${fileName}`,
       mode: 'cloudflared',
       close: async () => {
         await tunnel.close();

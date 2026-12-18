@@ -1,5 +1,6 @@
-const path = require('path');
-const { OUTPUT_DIR, ROOT } = require('./store');
+const fs = require('node:fs');
+const path = require('node:path');
+const { OUTPUT_DIR, ROOT, sanitizeRelativePath } = require('./store');
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
 
@@ -15,22 +16,25 @@ function allowedMediaRoots() {
 
 function isPathUnderRoot(resolvedPath, rootDir) {
   const relative = path.relative(rootDir, resolvedPath);
-  if (relative === '') {
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
     return false;
   }
-  return !relative.startsWith('..') && !path.isAbsolute(relative);
+  return true;
 }
 
-function resolveTrustedMediaPath(filePath) {
-  if (typeof filePath !== 'string' || !filePath.trim()) {
+function resolveTrustedRelativeVideoPath(relativeVideoPath) {
+  const safeRelative = sanitizeRelativePath(relativeVideoPath);
+  if (!safeRelative) {
     throw new Error('Invalid media path');
   }
-  const resolved = path.resolve(filePath);
-  const permitted = allowedMediaRoots().some((root) => isPathUnderRoot(resolved, root));
-  if (!permitted) {
-    throw new Error('Media path is outside allowed directories');
+  const roots = allowedMediaRoots();
+  for (const root of roots) {
+    const resolved = path.resolve(root, safeRelative);
+    if (isPathUnderRoot(resolved, root) && fs.existsSync(resolved)) {
+      return resolved;
+    }
   }
-  return resolved;
+  throw new Error('Media file not found under allowed directories');
 }
 
 function assertLoopbackHttpUrl(localUrl) {
@@ -69,7 +73,7 @@ function assertAllowedExternalUrl(rawUrl) {
 }
 
 module.exports = {
-  resolveTrustedMediaPath,
+  resolveTrustedRelativeVideoPath,
   assertLoopbackHttpUrl,
   assertAllowedExternalUrl,
 };

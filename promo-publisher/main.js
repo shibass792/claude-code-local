@@ -6,7 +6,6 @@ const fs = require('fs');
 const radar = require('./modules/radar');
 const approvalEngine = require('./modules/approval-publisher');
 const { resolveFromRoot } = require('./modules/store');
-const { assertAllowedExternalUrl } = require('./modules/safe-io');
 
 function configureElectronStorage() {
   const userDataPath = path.join(__dirname, '.electron-user-data');
@@ -136,10 +135,3 @@ ipcMain.handle('approval:approve-and-publish', async (_event, campaignData) => {
   return result;
 });
 
-ipcMain.handle('shell:open-external', async (_event, url) => {
-  if (!assertAllowedExternalUrl(url)) {
-    throw new Error('Blocked external URL');
-  }
-  await shell.openExternal(url);
-  return true;
-});
