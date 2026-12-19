@@ -45,6 +45,19 @@ describe('media staging', () => {
     assert.equal(resolved.ok, true);
     assert.equal(resolved.source, 'provided');
   });
+
+  it('refuses to stage non-video files (blocks secret exfil via /media)', () => {
+    const secret = path.join(os.tmpdir(), `shibass-secret-${Date.now()}.json`);
+    fs.writeFileSync(secret, JSON.stringify({ accessToken: 'leak-me' }));
+    try {
+      const staged = stageLocalVideo(secret, 'job_secret');
+      assert.equal(staged.ok, false);
+      assert.match(staged.error || '', /וידאו|video/i);
+      assert.equal(staged.relativeUrl, undefined);
+    } finally {
+      fs.unlinkSync(secret);
+    }
+  });
 });
 
 describe('meta + tiktok helpers', () => {

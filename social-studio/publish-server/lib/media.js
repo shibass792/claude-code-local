@@ -6,6 +6,11 @@ const crypto = require('node:crypto');
 
 const STAGING_DIR = path.join(__dirname, '..', 'media-staging');
 
+/** Only real video containers — blocks staging .env / config.json / sqlite into public /media. */
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.webm', '.mkv', '.m4v']);
+
+const MAX_STAGE_BYTES = Number(process.env.SHIBASS_MAX_STAGE_BYTES || 512 * 1024 * 1024);
+
 function ensureStaging() {
   fs.mkdirSync(STAGING_DIR, { recursive: true });
   return STAGING_DIR;
@@ -16,11 +21,39 @@ function stageLocalVideo(videoPath, jobId) {
   if (!videoPath) {
     return { ok: false, error: 'חסר videoPath או publicMediaUrl' };
   }
+  if (typeof videoPath !== 'string' || videoPath.includes('\0')) {
+    return { ok: false, error: 'videoPath לא תקין' };
+  }
+
   const absolute = path.resolve(videoPath);
-  if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) {
+  let stat;
+  try {
+    stat = fs.statSync(absolute);
+  } catch {
     return { ok: false, error: `קובץ וידאו לא נמצא בשרת: ${absolute}` };
   }
-  const ext = path.extname(absolute) || '.mp4';
+  if (!stat.isFile()) {
+    return { ok: false, error: `קובץ וידאו לא נמצא בשרת: ${absolute}` };
+  }
+
+  const ext = path.extname(absolute).toLowerCase() || '';
+  if (!VIDEO_EXTENSIONS.has(ext)) {
+    return {
+      ok: false,
+      error: `רק קובצי וידאו מותרים ל-staging (${[...VIDEO_EXTENSIONS].join(', ')}) — נדחה: ${ext || '(ללא סיומת)'}`,
+    };
+  }
+
+  if (stat.size <= 0) {
+    return { ok: false, error: 'קובץ הווידאו ריק' };
+  }
+  if (stat.size > MAX_STAGE_BYTES) {
+    return {
+      ok: false,
+      error: `קובץ הווידאו גדול מדי ל-staging (${stat.size} > ${MAX_STAGE_BYTES} בתים)`,
+    };
+  }
+
   const token = crypto.randomBytes(8).toString('hex');
   const fileName = `${jobId}${ext}`.replace(/[^a-zA-Z0-9._-]/g, '_');
   const destDir = path.join(STAGING_DIR, token);
@@ -71,6 +104,8 @@ function resolveMediaFile(token, fileName) {
 
 module.exports = {
   STAGING_DIR,
+  VIDEO_EXTENSIONS,
+  MAX_STAGE_BYTES,
   ensureStaging,
   stageLocalVideo,
   resolvePublicMediaUrl,
