@@ -138,6 +138,45 @@ describe('live-publish orchestrator', () => {
     assert.ok(result.urls.tiktok);
   });
 
+  it('does not report ok when requested platforms were skipped for missing tokens', async () => {
+    const result = await runLivePublish(
+      {
+        platforms: ['instagram', 'facebook', 'tiktok'],
+        campaign: { id: 'c_partial_skip', captionEn: 'Partial' },
+        publicMediaUrl: 'https://cdn.example/live.mp4',
+      },
+      {
+        dryRun: false,
+        instagram: { accessToken: 'a', igUserId: 'ig' },
+        facebook: {},
+        tiktok: {},
+      },
+      'job_partial_skip',
+      {
+        publishIg: async () => ({
+          ok: true,
+          platform: 'instagram',
+          mediaId: '1',
+          url: 'https://instagram.com/reel/1/',
+        }),
+        publishFb: async () => ({
+          ok: false,
+          skipped: true,
+          error: 'חסר accessToken או pageId ל-Facebook',
+        }),
+        publishTt: async () => ({
+          ok: false,
+          skipped: true,
+          error: 'חסר TikTok accessToken',
+        }),
+      }
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.publishedCount, 1);
+    assert.ok(String(result.error || '').includes('facebook'));
+    assert.ok(String(result.error || '').includes('tiktok'));
+  });
+
   it('requires igUserId for Instagram and does not fall back to pageId', async () => {
     let requestCalled = false;
     const result = await runLivePublish(

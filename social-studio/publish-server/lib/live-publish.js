@@ -51,7 +51,9 @@ async function publishGraphPlatform(platform, publishFn, campaign, mediaUrl, pla
     error: null,
   };
   if (outcome.ok) recorded.url = outcome.url;
-  else if (!outcome.skipped) recorded.error = `${platform}: ${outcome.error}`;
+  else {
+    recorded.error = `${platform}: ${outcome.error || (outcome.skipped ? 'skipped' : 'failed')}`;
+  }
   return recorded;
 }
 
@@ -73,7 +75,9 @@ async function publishTikTokPlatform(campaign, mediaUrl, cfg, deps, publishTt) {
   if (tt.ok && tt.inbox !== false) result.inbox = true;
   const recorded = { platform: 'tiktok', result, url: null, error: null };
   if (tt.ok) recorded.url = tiktokInboxUrl(tt);
-  else if (!tt.skipped) recorded.error = `tiktok: ${tt.error}`;
+  else {
+    recorded.error = `tiktok: ${tt.error || (tt.skipped ? 'skipped' : 'failed')}`;
+  }
   return recorded;
 }
 
@@ -159,12 +163,14 @@ async function runLivePublish(payload, cfg, jobId, deps = {}) {
   const { results, urls, errors } = bucket;
   const published = results.filter((row) => row.ok && !row.skipped && !isInboxResult(row));
   const inboxSent = results.filter((row) => row.ok && !row.skipped && isInboxResult(row));
-  const attempted = results.filter((row) => !row.skipped);
-  const allAttemptedOk = attempted.length > 0 && attempted.every((row) => row.ok);
+  // Skipped platforms are requested-but-unconfigured; counting them as
+  // "not attempted" made partial publishes report ok:true and the desktop
+  // queue marked PUBLISHED with no retry for the missing platforms.
+  const allRequestedOk = results.length > 0 && results.every((row) => row.ok);
   const note = livePublishNote(published.length, inboxSent.length);
 
   return {
-    ok: allAttemptedOk,
+    ok: allRequestedOk,
     dryRun: false,
     jobId,
     mode: 'live',
