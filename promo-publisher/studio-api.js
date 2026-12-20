@@ -73,11 +73,17 @@ function resolveStreamPath(idOrPath) {
   if (track?.path && isReadableFile(track.path)) {
     return track.path;
   }
+  // Fallback only for audio under the app root — never stream secrets/source
+  // via unauthenticated GET /api/music/stream?path=...
   const fromRoot = safeResolve(idOrPath);
-  if (fromRoot && isReadableFile(fromRoot)) {
-    return fromRoot;
+  if (!fromRoot || !isReadableFile(fromRoot)) {
+    return null;
   }
-  return null;
+  const ext = path.extname(fromRoot).toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(AUDIO_TYPES, ext)) {
+    return null;
+  }
+  return fromRoot;
 }
 
 function sendFile(res, filePath, req) {

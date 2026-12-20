@@ -9,7 +9,13 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
-const { createStudioApiServer, listenStudioApi, BIND_HOST, getOperatorToken } = require('../studio-api');
+const {
+  createStudioApiServer,
+  listenStudioApi,
+  BIND_HOST,
+  getOperatorToken,
+  resolveStreamPath,
+} = require('../studio-api');
 const library = require('../modules/library');
 const radar = require('../modules/radar');
 const { PENDING_DB, writeJson } = require('../modules/store');
@@ -175,6 +181,26 @@ test('streaming a directory does not crash the API', async () => {
     const res = await request(server, 'GET', '/api/music/stream/modules');
     assert.equal(res.status, 404);
     assert.equal(res.json.ok, false);
+  } finally {
+    server.close();
+  }
+});
+
+test('music stream refuses non-audio paths under the app root (no secret exfil)', async () => {
+  assert.equal(resolveStreamPath('package.json'), null);
+  assert.equal(resolveStreamPath('config/.env.example'), null);
+  assert.equal(resolveStreamPath('studio-api.js'), null);
+  assert.equal(resolveStreamPath('modules/store.js'), null);
+
+  const server = await listen();
+  try {
+    const byQuery = await request(server, 'GET', '/api/music/stream?path=config/.env.example');
+    assert.equal(byQuery.status, 404);
+    assert.equal(byQuery.json.ok, false);
+
+    const byPath = await request(server, 'GET', '/api/music/stream/package.json');
+    assert.equal(byPath.status, 404);
+    assert.equal(byPath.json.ok, false);
   } finally {
     server.close();
   }
