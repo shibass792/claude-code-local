@@ -529,8 +529,10 @@ async function loadConnections() {
     .join('');
 }
 
+let approveInFlight = false;
+
 async function approveCurrent() {
-  if (!currentCampaign || !window.api) return;
+  if (!currentCampaign || !window.api || approveInFlight) return;
   const payload = {
     ...currentCampaign,
     captionHe: $('caption-he').value,
@@ -538,17 +540,25 @@ async function approveCurrent() {
     hashtags: $('post-hashtags').value,
     platforms: selectedPlatforms(),
   };
-  const res = await window.api.approveAndPublish(payload);
-  if (res.success) {
-    const msg =
-      res.dryRun === false
-        ? res.serverForward?.body?.note || 'פורסם בחי בהצלחה.'
-        : 'נרשם לפרסום (dry-run). מנהרת HTTPS + API יחוברו בשלב הבא.';
-    setMessage($('action-message'), msg, 'ok');
-    await loadApprovalQueue();
-    await loadDashboard();
-  } else {
-    setMessage($('action-message'), res.error || 'פרסום נכשל', 'error');
+  const approveBtn = $('btn-approve');
+  approveInFlight = true;
+  if (approveBtn) approveBtn.disabled = true;
+  try {
+    const res = await window.api.approveAndPublish(payload);
+    if (res.success) {
+      const msg =
+        res.dryRun === false
+          ? res.serverForward?.body?.note || 'פורסם בחי בהצלחה.'
+          : 'נרשם לפרסום (dry-run). מנהרת HTTPS + API יחוברו בשלב הבא.';
+      setMessage($('action-message'), msg, 'ok');
+      await loadApprovalQueue();
+      await loadDashboard();
+    } else {
+      setMessage($('action-message'), res.error || 'פרסום נכשל', 'error');
+    }
+  } finally {
+    approveInFlight = false;
+    if (approveBtn) approveBtn.disabled = false;
   }
 }
 

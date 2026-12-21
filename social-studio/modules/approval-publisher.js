@@ -41,11 +41,15 @@ async function resolvePublishMode(options = {}) {
     return { dryRun: true, preferLive: false, reason: 'publishServer disabled' };
   }
   const probe = await probePublishServer(publishServerCfg);
-  if (probe.online && probe.health?.liveReady) {
+  // Server dryRun===false means POST /v1/publish will hit live Meta/TikTok.
+  // Prefer the live client timeout whenever that is true — even if liveReady
+  // is false (missing tokens / mediaBaseUrl) or the probe briefly flaked —
+  // so an 8s dry-run timeout cannot abort while the server keeps publishing.
+  if (probe.online && probe.health?.dryRun === false) {
     return {
       dryRun: false,
       preferLive: true,
-      reason: 'publish-server liveReady',
+      reason: probe.health?.liveReady ? 'publish-server liveReady' : 'publish-server dryRun=false',
       publishServerCfg,
       probe,
     };
@@ -70,6 +74,9 @@ const STATUS = Object.freeze({
   PUBLISHED: 'PUBLISHED',
   FAILED: 'FAILED',
 });
+
+/** Campaign ids with an in-flight publish — prevents double-submit duplicate posts. */
+const publishingIds = new Set();
 
 function ensureOutputDir() {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
@@ -154,7 +161,17 @@ function updateCampaign(campaignId, patch) {
   if (idx < 0) {
     return { success: false, error: 'Campaign not found' };
   }
-  all[idx] = { ...all[idx], ...patch, id: all[idx].id };
+  // HITL fields are owned by markWatched / reject / publish — ignore forged patches.
+  const {
+    id: _id,
+    status: _status,
+    watchedOnce: _watchedOnce,
+    publishedAt: _publishedAt,
+    rejectedAt: _rejectedAt,
+    publishResult: _publishResult,
+    ...safePatch
+  } = patch || {};
+  all[idx] = { ...all[idx], ...safePatch, id: all[idx].id };
   saveQueue(all);
   return { success: true, campaign: all[idx] };
 }
@@ -172,8 +189,8 @@ function rejectCampaign(campaignId) {
 }
 
 /**
- * Human-in-the-loop gate: never publish unless watchedOnce is true
- * (or forceWatched is explicitly set by the desktop after play).
+ * Human-in-the-loop gate: never publish unless watchedOnce is true on disk.
+ * Renderer overlays cannot forge status / watchedOnce — see mergeForPublish.
  */
 function assertCanPublish(campaign) {
   if (!campaign) {
@@ -188,6 +205,41 @@ function assertCanPublish(campaign) {
   if (!Array.isArray(campaign.platforms) || campaign.platforms.length === 0) {
     throw new Error('Select at least one platform');
   }
+}
+
+/**
+ * Merge UI edits onto the stored campaign while keeping HITL fields authoritative.
+ */
+function mergeForPublish(stored, campaignData) {
+  if (!stored) {
+    return { ...campaignData };
+  }
+  return {
+    ...stored,
+    ...campaignData,
+    id: stored.id,
+    status: stored.status,
+    watchedOnce: Boolean(stored.watchedOnce),
+  };
+}
+
+function persistPublishOutcome(campaign, result, publishedAt) {
+  const fresh = loadAllCampaigns();
+  const freshIdx = fresh.findIndex((c) => c.id === campaign.id);
+  if (freshIdx < 0) {
+    return;
+  }
+  fresh[freshIdx] = {
+    ...fresh[freshIdx],
+    captionHe: campaign.captionHe,
+    captionEn: campaign.captionEn,
+    hashtags: campaign.hashtags,
+    platforms: campaign.platforms,
+    status: result.success ? STATUS.PUBLISHED : STATUS.FAILED,
+    publishedAt,
+    publishResult: result,
+  };
+  saveQueue(fresh);
 }
 
 function previewMediaUrl(campaign, dryRun) {
@@ -245,76 +297,85 @@ function applyServerForward(result, remote) {
 
 /**
  * Human-approved publisher. Local dry-run by default; when publish-server
- * reports liveReady, forwards with preferLive and uses server URLs.
+ * reports dryRun=false, forwards with preferLive and uses server URLs.
  */
 async function publishCampaign(campaignData, options = {}) {
-  const mode = await resolvePublishMode(options);
-  const dryRun = mode.dryRun;
-  const all = loadAllCampaigns();
-  const idx = all.findIndex((c) => c.id === campaignData.id);
-  const campaign = idx >= 0 ? { ...all[idx], ...campaignData } : { ...campaignData };
-
-  assertCanPublish(campaign);
-
-  const publishedAt = new Date().toISOString();
-  const temporaryMediaUrl = previewMediaUrl(campaign, dryRun);
-  const urls = buildPublishUrls(campaign, dryRun);
-
-  const result = {
-    success: true,
-    dryRun,
-    publishMode: mode.reason,
-    publishedAt,
-    campaignId: campaign.id,
-    platforms: campaign.platforms,
-    temporaryMediaUrl,
-    urls,
-    captionHe: campaign.captionHe,
-    captionEn: campaign.captionEn,
-    hashtags: campaign.hashtags,
-  };
-
-  // Forward to publish server after local approval gate — only when enabled.
-  const publishServerCfg = options.publishServerCfg || mode.publishServerCfg || readPublishServerConfig();
-  if (publishServerCfg.enabled) {
-    const remote = await forwardApprovedCampaign(campaign, campaign.platforms, {
-      ...publishServerCfg,
-      preferLive: mode.preferLive,
-    });
-    applyServerForward(result, remote);
-  } else {
-    result.serverForward = { forwarded: false, reason: 'publishServer.enabled=false' };
+  if (!campaignData?.id) {
+    throw new Error('No campaign selected');
   }
+  if (publishingIds.has(campaignData.id)) {
+    throw new Error('Publish already in progress for this campaign');
+  }
+  publishingIds.add(campaignData.id);
 
-  if (idx >= 0) {
-    all[idx] = {
-      ...campaign,
-      status: result.success ? STATUS.PUBLISHED : STATUS.FAILED,
+  try {
+    const mode = await resolvePublishMode(options);
+    const dryRun = mode.dryRun;
+    const all = loadAllCampaigns();
+    const idx = all.findIndex((c) => c.id === campaignData.id);
+    const stored = idx >= 0 ? all[idx] : null;
+    const campaign = mergeForPublish(stored, campaignData);
+
+    assertCanPublish(campaign);
+
+    const publishedAt = new Date().toISOString();
+    const temporaryMediaUrl = previewMediaUrl(campaign, dryRun);
+    const urls = buildPublishUrls(campaign, dryRun);
+
+    const result = {
+      success: true,
+      dryRun,
+      publishMode: mode.reason,
       publishedAt,
-      publishResult: result,
-    };
-    saveQueue(all);
-  }
-
-  const results = readJson(RESULTS_DB, []);
-  results.unshift(result);
-  writeJson(RESULTS_DB, results.slice(0, 200));
-
-  if (result.success) {
-    const history = readJson(HISTORY_DB, []);
-    history.unshift({
-      id: campaign.id,
-      title: campaign.title,
+      campaignId: campaign.id,
       platforms: campaign.platforms,
-      publishedAt,
-      dryRun: result.dryRun,
-      urls: result.urls,
-      serverJobId: result.serverJobId,
-    });
-    writeJson(HISTORY_DB, history.slice(0, 200));
-  }
+      temporaryMediaUrl,
+      urls,
+      captionHe: campaign.captionHe,
+      captionEn: campaign.captionEn,
+      hashtags: campaign.hashtags,
+    };
 
-  return result;
+    // Forward to publish server after local approval gate — only when enabled.
+    const publishServerCfg =
+      options.publishServerCfg || mode.publishServerCfg || readPublishServerConfig();
+    if (publishServerCfg.enabled) {
+      const remote = await forwardApprovedCampaign(campaign, campaign.platforms, {
+        ...publishServerCfg,
+        preferLive: mode.preferLive,
+      });
+      applyServerForward(result, remote);
+    } else {
+      result.serverForward = { forwarded: false, reason: 'publishServer.enabled=false' };
+    }
+
+    // Re-load after the await so concurrent create/reject/watch writes survive.
+    if (stored) {
+      persistPublishOutcome(campaign, result, publishedAt);
+    }
+
+    const results = readJson(RESULTS_DB, []);
+    results.unshift(result);
+    writeJson(RESULTS_DB, results.slice(0, 200));
+
+    if (result.success) {
+      const history = readJson(HISTORY_DB, []);
+      history.unshift({
+        id: campaign.id,
+        title: campaign.title,
+        platforms: campaign.platforms,
+        publishedAt,
+        dryRun: result.dryRun,
+        urls: result.urls,
+        serverJobId: result.serverJobId,
+      });
+      writeJson(HISTORY_DB, history.slice(0, 200));
+    }
+
+    return result;
+  } finally {
+    publishingIds.delete(campaignData.id);
+  }
 }
 
 function getPublishHistory() {
@@ -341,6 +402,7 @@ module.exports = {
   getPublishHistory,
   getConnectionHealth,
   assertCanPublish,
+  mergeForPublish,
   resolvePublishMode,
   PENDING_DB,
   RESULTS_DB,
