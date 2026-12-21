@@ -15,6 +15,7 @@ const http = require('http');
 const { execFileSync } = require('child_process');
 
 const approval = require('../modules/approval-publisher');
+const tunnel = require('../modules/tunnel');
 const { PENDING_DB, PUBLISH_RESULTS, writeJson } = require('../modules/store');
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shibass-approval-'));
@@ -147,6 +148,27 @@ test('markWatched flips the gate flag', () => {
   const updated = approval.markWatched('w1');
   assert.equal(updated.watched, true);
   assert.equal(approval.getPendingQueue()[0].watched, true);
+});
+
+test('publishApprovedCampaign ignores a forged watched flag', async () => {
+  writeJson(PENDING_DB, [{
+    id: 'http_gate',
+    title: 'Gate',
+    watched: false,
+    platforms: ['instagram'],
+    videoPath: 'output/renders/x.mp4',
+  }]);
+  const forged = await approval.publishApprovedCampaign('http_gate', {
+    watched: true,
+    platforms: ['instagram'],
+    videoPath: '/etc/passwd',
+  });
+  assert.equal(forged.success, false);
+  assert.match(forged.error, /צפות/);
+
+  const missing = await approval.publishApprovedCampaign('missing', { watched: true });
+  assert.equal(missing.success, false);
+  assert.match(missing.error, /pending queue/);
 });
 
 test('publishCampaign requires the watch gate', async () => {
@@ -319,6 +341,39 @@ test('createCampaignFromAudio rejects a missing file', async () => {
     () => approval.createCampaignFromAudio({ audioPath: '/nope/missing.wav' }),
     /not found/,
   );
+});
+
+test('tunnel startCloudflared rejects cleanly on missing binary instead of crashing', async () => {
+  await withEnv({ CLOUDFLARE_TUNNEL_TOKEN: 'dummy' }, async () => {
+    await assert.rejects(
+      () => tunnel.startCloudflared('http://127.0.0.1:1234', { bin: 'nonexistent-cloudflared-bin-xyz' }),
+      /ENOENT/,
+    );
+  });
+});
+
+test('tunnel startStaticServer serves percent-encoded filenames with Content-Length', async () => {
+  const fileWithSpaces = path.join(TMP, 'My Clip Test.mp4');
+  fs.writeFileSync(fileWithSpaces, Buffer.from('mp4-bytes'));
+  const srv = await tunnel.startStaticServer(fileWithSpaces, 0);
+  try {
+    const res = await new Promise((resolve, reject) => {
+      http.get(srv.localUrl, (r) => {
+        const chunks = [];
+        r.on('data', (c) => chunks.push(c));
+        r.on('end', () => resolve({
+          status: r.statusCode,
+          headers: r.headers,
+          body: Buffer.concat(chunks).toString('utf8'),
+        }));
+      }).on('error', reject);
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['content-length'], String(Buffer.byteLength('mp4-bytes')));
+    assert.equal(res.body, 'mp4-bytes');
+  } finally {
+    await srv.close();
+  }
 });
 
 test.after(() => {

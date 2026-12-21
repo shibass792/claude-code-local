@@ -47,7 +47,8 @@ function assertLoopbackHttpUrl(localUrl) {
   if (parsed.protocol !== 'http:' || !LOOPBACK_HOSTS.has(parsed.hostname)) {
     throw new Error('Tunnel URL must use http on 127.0.0.1 or localhost');
   }
-  if (!/^\/[A-Za-z0-9._-]+$/.test(parsed.pathname)) {
+  // "/" (no file) or a single percent-encoded filename segment — no extra slashes.
+  if (!/^\/(?:[A-Za-z0-9._%-]+)?$/.test(parsed.pathname)) {
     throw new Error('Invalid tunnel URL path');
   }
   return parsed.toString();

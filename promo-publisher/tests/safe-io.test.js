@@ -12,7 +12,7 @@ const { sanitizeRelativePath } = require('../modules/store');
 
 test('sanitizeRelativePath rejects traversal segments', () => {
   assert.equal(sanitizeRelativePath('../evil.mp4'), null);
-  assert.equal(sanitizeRelativePath('output/ok.mp4'), 'output/ok.mp4');
+  assert.equal(sanitizeRelativePath('output/ok.mp4'), path.join('output', 'ok.mp4'));
 });
 
 test('resolveTrustedRelativeVideoPath allows files under promo-publisher root', () => {
@@ -29,6 +29,17 @@ test('resolveTrustedRelativeVideoPath rejects paths outside allowed roots', () =
 test('assertLoopbackHttpUrl accepts local static server URL', () => {
   const url = assertLoopbackHttpUrl('http://127.0.0.1:4050/video.mp4');
   assert.equal(url, 'http://127.0.0.1:4050/video.mp4');
+});
+
+test('assertLoopbackHttpUrl accepts a root path and percent-encoded filenames', () => {
+  assert.equal(
+    assertLoopbackHttpUrl('http://127.0.0.1:1234'),
+    'http://127.0.0.1:1234/',
+  );
+  assert.equal(
+    assertLoopbackHttpUrl('http://127.0.0.1:4050/My%20Clip%20Test.mp4'),
+    'http://127.0.0.1:4050/My%20Clip%20Test.mp4',
+  );
 });
 
 test('assertLoopbackHttpUrl rejects non-loopback hosts', () => {

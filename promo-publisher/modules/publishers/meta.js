@@ -176,6 +176,20 @@ async function publishInstagramReel({ videoUrl, caption, shareToFeed = true, onP
   }
 }
 
+function formatFacebookPermalink(permalink) {
+  if (!permalink) {
+    return null;
+  }
+  const value = String(permalink).trim();
+  if (!value) {
+    return null;
+  }
+  if (/^https?:\/\//i.test(value)) {
+    return value;
+  }
+  return `https://www.facebook.com${value.startsWith('/') ? '' : '/'}${value}`;
+}
+
 async function publishFacebookVideo({ videoUrl, caption, onProgress }) {
   const cfg = getMetaConfig();
   if (!cfg.accessToken || !cfg.pageId) {
@@ -203,7 +217,7 @@ async function publishFacebookVideo({ videoUrl, caption, onProgress }) {
       platform: 'facebook',
       success: true,
       id: videoId,
-      url: permalink ? `https://www.facebook.com${permalink}` : null,
+      url: formatFacebookPermalink(permalink),
     };
   } catch (error) {
     return {
@@ -220,6 +234,7 @@ module.exports = {
   getMetaConfig,
   isConfigured,
   describeGraphError,
+  formatFacebookPermalink,
   waitForContainer,
   fetchPermalink,
   verifyCredentials,

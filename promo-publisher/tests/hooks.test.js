@@ -93,7 +93,11 @@ test('generateHooks returns model output and passes track context in the prompt'
     });
   });
 
+  const prevHost = process.env.OLLAMA_HOST;
+  const prevModel = process.env.OLLAMA_MODEL;
+  const prevAiBase = process.env.AI_BASE_URL;
   process.env.OLLAMA_HOST = stub.url;
+  delete process.env.OLLAMA_MODEL;
   delete process.env.AI_BASE_URL;
   try {
     const result = await hooks.generateHooks({
@@ -110,7 +114,12 @@ test('generateHooks returns model output and passes track context in the prompt'
     assert.match(seenPrompt, /Astrix/, 'real competitor data reaches the model');
   } finally {
     await stub.close();
-    delete process.env.OLLAMA_HOST;
+    if (prevHost === undefined) delete process.env.OLLAMA_HOST;
+    else process.env.OLLAMA_HOST = prevHost;
+    if (prevModel === undefined) delete process.env.OLLAMA_MODEL;
+    else process.env.OLLAMA_MODEL = prevModel;
+    if (prevAiBase === undefined) delete process.env.AI_BASE_URL;
+    else process.env.AI_BASE_URL = prevAiBase;
   }
 });
 
