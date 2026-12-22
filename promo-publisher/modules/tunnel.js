@@ -41,19 +41,77 @@ function closeHttpServer(server) {
   });
 }
 
-function startStaticServer(relativeVideoPath, port = DEFAULT_PORT) {
-  const resolvedPath = resolveTrustedRelativeVideoPath(relativeVideoPath);
+function resolveExistingMediaFile(filePath) {
+  if (typeof filePath === 'string' && path.isAbsolute(filePath)) {
+    let stat;
+    try {
+      stat = fs.statSync(filePath);
+    } catch {
+      throw new Error(`Media file not found: ${filePath}`);
+    }
+    if (!stat.isFile()) {
+      throw new Error(`Media file not found: ${filePath}`);
+    }
+    return { resolvedPath: filePath, stat };
+  }
+
+  const resolvedPath = resolveTrustedRelativeVideoPath(filePath);
+  return { resolvedPath, stat: fs.statSync(resolvedPath) };
+}
+
+function startStaticServer(filePath, port = DEFAULT_PORT) {
+  const { resolvedPath, stat } = resolveExistingMediaFile(filePath);
   const fileName = path.basename(resolvedPath);
-  const server = http.createServer((_req, res) => {
-    res.writeHead(200, { 'Content-Type': 'video/mp4' });
-    fs.createReadStream(resolvedPath).pipe(res);
+  const server = http.createServer((req, res) => {
+    let pathname = '';
+    try {
+      const parsed = new URL(req.url || '/', 'http://127.0.0.1');
+      pathname = decodeURIComponent(parsed.pathname);
+    } catch {
+      res.writeHead(400);
+      res.end('Invalid URL');
+      return;
+    }
+
+    if (path.posix.basename(pathname) !== fileName) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+
+    const stream = fs.createReadStream(resolvedPath);
+    stream.once('open', () => {
+      if (res.writableEnded || res.destroyed) {
+        stream.destroy();
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4',
+        'Content-Length': stat.size,
+      });
+      stream.pipe(res);
+    });
+    stream.on('error', (err) => {
+      if (!res.headersSent && !res.writableEnded) {
+        res.writeHead(500);
+        res.end(err.message);
+      } else if (!res.destroyed) {
+        res.destroy(err);
+      }
+    });
+    res.on('close', () => {
+      if (!res.writableEnded && !stream.destroyed) {
+        stream.destroy();
+      }
+    });
   });
 
   return new Promise((resolve, reject) => {
     server.on('error', reject);
     server.listen(port, '127.0.0.1', () => {
+      const address = server.address();
       resolve({
-        localUrl: `http://127.0.0.1:${port}/${fileName}`,
+        localUrl: `http://127.0.0.1:${address.port}/${encodeURIComponent(fileName)}`,
         close: () => closeHttpServer(server),
       });
     });
@@ -66,19 +124,43 @@ function parseCloudflaredUrl(stdout, stderr) {
   return match ? match[0] : null;
 }
 
-function startCloudflared(localUrl) {
+function resolveCloudflaredBin(explicitBin) {
+  if (typeof explicitBin === 'string' && explicitBin) {
+    return explicitBin;
+  }
+  if (typeof process.env.CLOUDFLARED_PATH === 'string' && process.env.CLOUDFLARED_PATH) {
+    return process.env.CLOUDFLARED_PATH;
+  }
+  return 'cloudflared';
+}
+
+async function startCloudflared(localUrl, { bin } = {}) {
   const token = process.env.CLOUDFLARE_TUNNEL_TOKEN;
   if (!token) {
-    return Promise.resolve(null);
+    return null;
   }
 
   const safeUrl = assertLoopbackHttpUrl(localUrl);
-  const cloudflaredBin =
-    typeof process.env.CLOUDFLARED_PATH === 'string' && process.env.CLOUDFLARED_PATH
-      ? process.env.CLOUDFLARED_PATH
-      : 'cloudflared';
+  const cloudflaredBin = resolveCloudflaredBin(bin);
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer = null;
+    const finish = (err, result) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      if (timer) {
+        clearTimeout(timer);
+      }
+      if (err) {
+        reject(err);
+      } else {
+        resolve(result);
+      }
+    };
+
     const child = spawn(
       cloudflaredBin,
       ['tunnel', '--url', safeUrl, '--no-autoupdate'],
@@ -87,22 +169,8 @@ function startCloudflared(localUrl) {
 
     let stdout = '';
     let stderr = '';
-    let settled = false;
 
-    const finish = (err, result) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
-      if (err) {
-        reject(err);
-      } else {
-        resolve(result);
-      }
-    };
-
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       child.kill();
       finish(new Error('cloudflared did not return a public URL in time'));
     }, 20000);
@@ -127,9 +195,14 @@ function startCloudflared(localUrl) {
 
     child.stdout.on('data', (chunk) => onChunk(chunk, false));
     child.stderr.on('data', (chunk) => onChunk(chunk, true));
+    child.on('error', (err) => {
+      finish(err);
+    });
     child.on('exit', (code) => {
-      if (code !== 0 && !settled) {
+      if (code !== 0) {
         finish(new Error(`cloudflared exited with code ${code}`));
+      } else if (!settled) {
+        finish(new Error('cloudflared exited before publishing a public URL'));
       }
     });
   });
@@ -138,12 +211,12 @@ function startCloudflared(localUrl) {
 async function createTemporaryPublicUrl(relativeVideoPath) {
   const resolvedPath = resolveTrustedRelativeVideoPath(relativeVideoPath);
   const fileName = path.basename(resolvedPath);
-  const local = await startStaticServer(relativeVideoPath);
+  const local = await startStaticServer(resolvedPath);
   const tunnel = await startCloudflared(local.localUrl);
 
   if (tunnel?.publicUrl) {
     return {
-      url: `${tunnel.publicUrl}/${fileName}`,
+      url: `${tunnel.publicUrl}/${encodeURIComponent(fileName)}`,
       mode: 'cloudflared',
       close: async () => {
         await tunnel.close();

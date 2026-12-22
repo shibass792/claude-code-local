@@ -47,10 +47,64 @@ function assertLoopbackHttpUrl(localUrl) {
   if (parsed.protocol !== 'http:' || !LOOPBACK_HOSTS.has(parsed.hostname)) {
     throw new Error('Tunnel URL must use http on 127.0.0.1 or localhost');
   }
-  if (!/^\/[A-Za-z0-9._-]+$/.test(parsed.pathname)) {
+  // "/" (no file) or a single percent-encoded filename segment — no extra slashes.
+  if (!/^\/(?:[A-Za-z0-9._%-]+)?$/.test(parsed.pathname)) {
     throw new Error('Invalid tunnel URL path');
   }
   return parsed.toString();
+}
+
+const PERMITTED_EXTERNAL_HOSTS = [
+  'instagram.com',
+  'facebook.com',
+  'fb.watch',
+  'tiktok.com',
+  'youtube.com',
+  'youtu.be',
+];
+
+function permittedExternalHost(hostname) {
+  let host = String(hostname || '').toLowerCase();
+  while (host.endsWith('.')) {
+    host = host.slice(0, -1);
+  }
+  for (const suffix of PERMITTED_EXTERNAL_HOSTS) {
+    if (host === suffix || host.endsWith(`.${suffix}`)) {
+      return host;
+    }
+  }
+  return null;
+}
+
+/**
+ * Rebuild an https permalink from an allowlisted host. The returned string is
+ * not the caller's input: only the parsed host, path and query are kept.
+ */
+function toPermittedExternalUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return null;
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) {
+    return null;
+  }
+  const host = permittedExternalHost(parsed.hostname);
+  if (!host) {
+    return null;
+  }
+  if (parsed.pathname.includes('\\') || parsed.pathname.includes('\0')) {
+    return null;
+  }
+  const pathAndQuery = `${parsed.pathname}${parsed.search}`;
+  if (!pathAndQuery.startsWith('/')) {
+    return null;
+  }
+  return `https://${host}${pathAndQuery}`;
 }
 
 function assertAllowedExternalUrl(rawUrl) {
@@ -76,4 +130,5 @@ module.exports = {
   resolveTrustedRelativeVideoPath,
   assertLoopbackHttpUrl,
   assertAllowedExternalUrl,
+  toPermittedExternalUrl,
 };
