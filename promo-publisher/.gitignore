@@ -1,0 +1,7 @@
+node_modules/
+.electron-user-data/
+output/
+config/tokens.enc
+config/.env
+*.log
+dist/
