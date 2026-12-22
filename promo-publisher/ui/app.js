@@ -3,6 +3,23 @@ let hasWatchedCurrent = false;
 let selectedAudioPath = null;
 let lastProbe = null;
 let renderStyles = {};
+let librarySearchSeq = 0;
+let probeSeq = 0;
+
+const escapeHtml = (value) => {
+  if (typeof window.escapeHtml !== 'function') {
+    throw new Error('escapeHtml is unavailable');
+  }
+  return window.escapeHtml(value);
+};
+
+function openSafeExternal(url) {
+  if (!/^https:\/\//i.test(String(url || ''))) {
+    showToast('הקישור אינו כתובת https תקינה');
+    return;
+  }
+  window.api.openExternal(url);
+}
 
 const player = document.getElementById('main-player');
 const publishBtn = document.getElementById('btn-publish');
@@ -155,9 +172,9 @@ function renderHookList(hooks) {
     item.className = 'hook-item';
     item.innerHTML = `
       <div class="hook-text">
-        <strong>${index + 1}. ${hook.he || hook.en}</strong>
-        ${hook.en && hook.he ? `<span class="muted small" dir="ltr">${hook.en}</span>` : ''}
-        ${hook.why ? `<span class="muted small">${hook.why}</span>` : ''}
+        <strong>${index + 1}. ${escapeHtml(hook.he || hook.en)}</strong>
+        ${hook.en && hook.he ? `<span class="muted small" dir="ltr">${escapeHtml(hook.en)}</span>` : ''}
+        ${hook.why ? `<span class="muted small">${escapeHtml(hook.why)}</span>` : ''}
       </div>
       <button class="btn btn-small btn-secondary" type="button">השתמש</button>
     `;
@@ -172,7 +189,7 @@ function renderHookList(hooks) {
 
 /** Reading a cached feed still hits disk/IPC, so never leave the pane blank. */
 function showLoading(container, message) {
-  container.innerHTML = `<p class="loading-note">${message}</p>`;
+  container.innerHTML = `<p class="loading-note">${escapeHtml(message)}</p>`;
 }
 
 async function loadRadarData() {
@@ -188,17 +205,18 @@ async function loadRadarData() {
 
   if (feed) {
     const labels = { live: '🟢 נתונים חיים', sample: '🟡 פיד דוגמה', none: '🔴 אין נתונים' };
-    banner.className = `source-banner source-${feed.source}`;
+    const source = labels[feed.source] ? feed.source : 'none';
+    banner.className = `source-banner source-${source}`;
     banner.classList.remove('hidden');
     banner.innerHTML = `
-      <strong>${labels[feed.source] ?? feed.source}</strong>
-      <span class="muted small">נסרק: ${new Date(feed.scannedAt).toLocaleString('he-IL')}</span>
-      ${feed.warning ? `<span class="warn-text">${feed.warning}</span>` : ''}
+      <strong>${escapeHtml(labels[source])}</strong>
+      <span class="muted small">נסרק: ${escapeHtml(new Date(feed.scannedAt).toLocaleString('he-IL'))}</span>
+      ${feed.warning ? `<span class="warn-text">${escapeHtml(feed.warning)}</span>` : ''}
       ${
         feed.errors?.length
           ? `<details><summary class="muted small">שגיאות מקור (${feed.errors.length})</summary>
              <ul class="error-list">${feed.errors
-               .map((e) => `<li>${e.artist}: ${String(e.error).slice(0, 200)}</li>`)
+               .map((e) => `<li>${escapeHtml(e.artist)}: ${escapeHtml(String(e.error).slice(0, 200))}</li>`)
                .join('')}</ul></details>`
           : ''
       }
@@ -216,14 +234,14 @@ async function loadRadarData() {
     const card = document.createElement('div');
     card.className = 'radar-card';
     card.innerHTML = `
-      <div class="radar-badge">🔥 חריגה: ${item.outlierLabel} (${Number(item.views).toLocaleString()} צפיות)</div>
-      <h3>${item.artist}</h3>
-      <p><strong>💡 הוק:</strong> "${item.hookText}"</p>
-      <p class="muted">🎨 סגנון: ${item.style} · חציון: ${Number(item.avgViews).toLocaleString()}</p>
-      ${item.keyStrategy ? `<p class="strategy-box">📌 ${item.keyStrategy}</p>` : ''}
+      <div class="radar-badge">🔥 חריגה: ${escapeHtml(item.outlierLabel)} (${Number(item.views).toLocaleString()} צפיות)</div>
+      <h3>${escapeHtml(item.artist)}</h3>
+      <p><strong>💡 הוק:</strong> "${escapeHtml(item.hookText)}"</p>
+      <p class="muted">🎨 סגנון: ${escapeHtml(item.style)} · חציון: ${Number(item.avgViews).toLocaleString()}</p>
+      ${item.keyStrategy ? `<p class="strategy-box">📌 ${escapeHtml(item.keyStrategy)}</p>` : ''}
       <div class="radar-card-actions">
-        ${item.url ? `<button class="btn btn-small btn-secondary" data-open="${item.url}" type="button">פתח פוסט</button>` : ''}
-        <button class="btn btn-small btn-primary" data-template="${item.id}" type="button">✨ השתמש כהשראה</button>
+        ${item.url ? `<button class="btn btn-small btn-secondary" data-open="${escapeHtml(item.url)}" type="button">פתח פוסט</button>` : ''}
+        <button class="btn btn-small btn-primary" data-template="${escapeHtml(item.id)}" type="button">✨ השתמש כהשראה</button>
       </div>
     `;
     container.appendChild(card);
@@ -233,7 +251,7 @@ async function loadRadarData() {
     button.addEventListener('click', () => useTemplate(button.getAttribute('data-template')));
   });
   container.querySelectorAll('[data-open]').forEach((button) => {
-    button.addEventListener('click', () => window.api.openExternal(button.getAttribute('data-open')));
+    button.addEventListener('click', () => openSafeExternal(button.getAttribute('data-open')));
   });
 }
 
@@ -298,15 +316,15 @@ async function loadHistory() {
     const urls = Object.entries(entry.urls ?? {});
     const row = document.createElement('tr');
     row.innerHTML = `
-      <td>${new Date(entry.publishedAt).toLocaleString('he-IL')}</td>
-      <td>${entry.campaignId}</td>
-      <td>${(entry.platforms ?? []).join(', ')}</td>
-      <td class="${statusClass}">${statusText}</td>
+      <td>${escapeHtml(new Date(entry.publishedAt).toLocaleString('he-IL'))}</td>
+      <td>${escapeHtml(entry.campaignId)}</td>
+      <td>${escapeHtml((entry.platforms ?? []).join(', '))}</td>
+      <td class="${statusClass}">${escapeHtml(statusText)}</td>
       <td>${
         urls.length
-          ? urls.map(([k, v]) => `<a href="#" data-url="${v}">${k}</a>`).join(' · ')
+          ? urls.map(([k, v]) => `<a href="#" data-url="${escapeHtml(v)}">${escapeHtml(k)}</a>`).join(' · ')
           : failed.length
-            ? `<span class="muted small">${failed.map((f) => `${f.platform}: ${f.error}`).join(' | ')}</span>`
+            ? `<span class="muted small">${failed.map((f) => `${escapeHtml(f.platform)}: ${escapeHtml(f.error)}`).join(' | ')}</span>`
             : '—'
       }</td>
     `;
@@ -316,7 +334,7 @@ async function loadHistory() {
   body.querySelectorAll('[data-url]').forEach((link) => {
     link.addEventListener('click', (event) => {
       event.preventDefault();
-      window.api.openExternal(link.getAttribute('data-url'));
+      openSafeExternal(link.getAttribute('data-url'));
     });
   });
 }
@@ -375,13 +393,13 @@ async function loadConnections({ verify = false } = {}) {
     const card = document.createElement('div');
     card.className = 'connection-card';
     card.innerHTML = `
-      <h3>${item.label ?? key}</h3>
+      <h3>${escapeHtml(item.label ?? key)}</h3>
       <div class="connection-status">
         <div class="status-indicator ${configured ? 'online' : 'offline'}"></div>
         <span>${configured ? 'מחובר / פעיל' : 'לא מוגדר'}</span>
       </div>
-      ${details.map((line) => `<p class="muted small">${line}</p>`).join('')}
-      ${item.error ? `<p class="warn-text small">${item.error}</p>` : ''}
+      ${details.map((line) => `<p class="muted small">${escapeHtml(line)}</p>`).join('')}
+      ${item.error ? `<p class="warn-text small">${escapeHtml(item.error)}</p>` : ''}
     `;
     grid.appendChild(card);
   });
@@ -394,9 +412,9 @@ async function loadLibraryStatus() {
   const banner = document.getElementById('library-status');
   banner.className = `source-banner ${status.indexed ? 'source-live' : 'source-none'}`;
   banner.innerHTML = `
-    <strong>${status.indexed ? '🟢' : '🔴'} ${status.message}</strong>
-    ${status.scannedAt ? `<span class="muted small">נסרק: ${new Date(status.scannedAt).toLocaleString('he-IL')}</span>` : ''}
-    <span class="muted small">תיקיות: ${status.roots?.length ? status.roots.join(' · ') : 'לא הוגדרו (MUSIC_ROOTS)'}</span>
+    <strong>${status.indexed ? '🟢' : '🔴'} ${escapeHtml(status.message)}</strong>
+    ${status.scannedAt ? `<span class="muted small">נסרק: ${escapeHtml(new Date(status.scannedAt).toLocaleString('he-IL'))}</span>` : ''}
+    <span class="muted small">תיקיות: ${escapeHtml(status.roots?.length ? status.roots.join(' · ') : 'לא הוגדרו (MUSIC_ROOTS)')}</span>
   `;
 
   if (status.indexed) {
@@ -405,11 +423,13 @@ async function loadLibraryStatus() {
 }
 
 async function runLibrarySearch() {
+  const seq = ++librarySearchSeq;
   const query = document.getElementById('library-search').value;
   const body = document.getElementById('library-body');
   body.innerHTML = '<tr><td colspan="6" class="loading-note">טוען…</td></tr>';
 
   const tracks = await window.api.searchLibrary(query, { limit: 200 });
+  if (seq !== librarySearchSeq) return;
   body.innerHTML = '';
 
   if (!tracks.length) {
@@ -420,11 +440,11 @@ async function runLibrarySearch() {
   tracks.forEach((track) => {
     const row = document.createElement('tr');
     row.innerHTML = `
-      <td>${track.displayName}${track.artist ? ` <span class="muted small">— ${track.artist}</span>` : ''}</td>
-      <td>${track.category}</td>
-      <td>${track.bpm ?? '—'}</td>
-      <td>${formatDuration(track.durationSec)}</td>
-      <td class="path-cell" dir="ltr">${track.dir}</td>
+      <td>${escapeHtml(track.displayName)}${track.artist ? ` <span class="muted small">— ${escapeHtml(track.artist)}</span>` : ''}</td>
+      <td>${escapeHtml(track.category)}</td>
+      <td>${escapeHtml(track.bpm ?? '—')}</td>
+      <td>${escapeHtml(formatDuration(track.durationSec))}</td>
+      <td class="path-cell" dir="ltr">${escapeHtml(track.dir)}</td>
       <td>${track.category === 'audio' ? '<button class="btn btn-small btn-secondary" type="button">רנדר</button>' : ''}</td>
     `;
     const button = row.querySelector('button');
@@ -442,8 +462,10 @@ async function runLibrarySearch() {
 async function selectAudio(audioPath) {
   if (!audioPath) return;
 
+  const seq = ++probeSeq;
   selectedAudioPath = audioPath;
   const result = await window.api.probeAudio(audioPath);
+  if (seq !== probeSeq) return;
   const card = document.getElementById('probe-card');
   const details = document.getElementById('probe-details');
   const renderBtn = document.getElementById('btn-render');
@@ -469,7 +491,7 @@ async function selectAudio(audioPath) {
     ['גודל', formatBytes(result.meta.sizeBytes)],
   ];
   details.innerHTML = rows
-    .map(([label, value]) => `<div><span class="muted small">${label}</span><strong>${value}</strong></div>`)
+    .map(([label, value]) => `<div><span class="muted small">${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`)
     .join('');
 
   card.classList.remove('hidden');
@@ -500,31 +522,36 @@ async function runRender() {
   fill.style.width = '0%';
   text.textContent = '0%';
 
-  const result = await window.api.createCampaign({
-    audioPath: selectedAudioPath,
-    style: document.getElementById('render-style').value,
-    startSec: Number(document.getElementById('render-start').value) || 0,
-    durationSec: Number(document.getElementById('render-duration').value) || 15,
-  });
+  try {
+    const result = await window.api.createCampaign({
+      audioPath: selectedAudioPath,
+      style: document.getElementById('render-style').value,
+      startSec: Number(document.getElementById('render-start').value) || 0,
+      durationSec: Number(document.getElementById('render-duration').value) || 15,
+    });
 
-  renderBtn.disabled = false;
+    if (!result.success) {
+      text.textContent = 'נכשל';
+      showToast(`הרינדור נכשל: ${result.error}`);
+      return;
+    }
 
-  if (!result.success) {
+    fill.style.width = '100%';
+    text.textContent = '100%';
+    showToast(
+      result.aiError
+        ? 'הסרטון רונדר — הכיתובים לא נוצרו (המודל לא זמין)'
+        : 'הסרטון רונדר והכיתובים נכתבו',
+    );
+
+    switchTab('approval-tab');
+    await loadApprovalQueue();
+  } catch (error) {
     text.textContent = 'נכשל';
-    showToast(`הרינדור נכשל: ${result.error}`);
-    return;
+    showToast(`הרינדור נכשל: ${error.message}`);
+  } finally {
+    renderBtn.disabled = !selectedAudioPath;
   }
-
-  fill.style.width = '100%';
-  text.textContent = '100%';
-  showToast(
-    result.aiError
-      ? 'הסרטון רונדר — הכיתובים לא נוצרו (המודל לא זמין)'
-      : 'הסרטון רונדר והכיתובים נכתבו',
-  );
-
-  switchTab('approval-tab');
-  await loadApprovalQueue();
 }
 
 async function approveCurrent() {
@@ -553,14 +580,19 @@ async function approveCurrent() {
   };
 
   publishBtn.disabled = true;
-  const result = await window.api.approveAndPublish(payload);
+  try {
+    const result = await window.api.approveAndPublish(payload);
 
-  if (result.success) {
-    showToast(result.dryRun ? 'הרצה יבשה הושלמה (ללא פרסום)' : 'הסרטון פורסם בהצלחה!');
-    await loadApprovalQueue();
-    await loadHistory();
-  } else {
-    showToast(result.error ?? 'הפרסום נכשל');
+    if (result.success) {
+      showToast(result.dryRun ? 'הרצה יבשה הושלמה (ללא פרסום)' : 'הסרטון פורסם בהצלחה!');
+      await loadApprovalQueue();
+      await loadHistory();
+    } else {
+      showToast(result.error ?? 'הפרסום נכשל');
+    }
+  } catch (error) {
+    showToast(error.message ?? 'הפרסום נכשל');
+  } finally {
     updatePublishButtonState();
   }
 }
@@ -737,7 +769,7 @@ async function setupRenderStyles() {
   renderStyles = (await window.api.getRenderStyles()) ?? {};
   const select = document.getElementById('render-style');
   select.innerHTML = Object.entries(renderStyles)
-    .map(([key, label]) => `<option value="${key}">${label}</option>`)
+    .map(([key, label]) => `<option value="${escapeHtml(key)}">${escapeHtml(label)}</option>`)
     .join('');
 }
 

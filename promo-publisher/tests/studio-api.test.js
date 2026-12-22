@@ -12,7 +12,7 @@ const path = require('path');
 const { createStudioApiServer, listenStudioApi, BIND_HOST, getOperatorToken } = require('../studio-api');
 const library = require('../modules/library');
 const radar = require('../modules/radar');
-const { PENDING_DB, writeJson } = require('../modules/store');
+const { PENDING_DB, ROOT, writeJson } = require('../modules/store');
 
 function listen() {
   const server = createStudioApiServer();
@@ -306,7 +306,7 @@ test('routes preserve result.ok:false with non-200 status and return 404 on miss
   const auth = { Authorization: `Bearer ${getOperatorToken()}` };
   const server = await listen();
   try {
-    const scanRes = await request(server, 'POST', '/api/radar/scan');
+    const scanRes = await request(server, 'POST', '/api/radar/scan', null, auth);
     assert.equal(scanRes.status, 502);
     assert.equal(scanRes.json.ok, false);
     assert.equal(scanRes.json.error, 'yt-dlp failed');
@@ -319,5 +319,81 @@ test('routes preserve result.ok:false with non-200 status and return 404 on miss
   } finally {
     scanMock.mock.restore();
     server.close();
+  }
+});
+
+test('mutating studio routes reject requests without the operator token', async () => {
+  const server = await listen();
+  try {
+    for (const pathName of [
+      '/api/radar/scan',
+      '/api/hooks',
+      '/api/render',
+      '/api/music/scan',
+      '/api/connections/verify',
+    ]) {
+      const res = await request(server, 'POST', pathName, { topic: 'drop' });
+      assert.equal(res.status, 401, pathName);
+      assert.equal(res.json.ok, false);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('music stream refuses a symlink that leaves the allowed roots', async () => {
+  const outsideDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'shibass-outside-'));
+  const secretPath = path.join(outsideDir, 'secret.wav');
+  fs.writeFileSync(secretPath, Buffer.from('SECRET'));
+
+  const linkName = 'escape-link.wav';
+  const linkPath = path.join(process.env.SHIBASS_OUTPUT_DIR, linkName);
+  fs.symlinkSync(secretPath, linkPath);
+  fs.writeFileSync(library.MUSIC_INDEX, JSON.stringify({
+    scannedAt: new Date().toISOString(),
+    roots: [process.env.SHIBASS_OUTPUT_DIR],
+    totals: { all: 1, audio: 1, midi: 0, project: 0 },
+    tracks: [{
+      path: linkPath,
+      name: 'escape-link',
+      fileName: linkName,
+      displayName: 'escape-link',
+      category: 'audio',
+    }],
+  }));
+
+  const server = await listen();
+  try {
+    const streamed = await request(server, 'GET', `/api/music/stream/${linkName}`);
+    assert.equal(streamed.status, 404);
+    assert.equal(streamed.json.ok, false);
+    assert.notEqual(streamed.raw, 'SECRET');
+  } finally {
+    server.close();
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+    fs.rmSync(linkPath, { force: true });
+  }
+});
+
+test('stream refuses a repository symlink that points outside the root', async () => {
+  const outsideDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'shibass-root-outside-'));
+  const secretPath = path.join(outsideDir, 'secret.txt');
+  fs.writeFileSync(secretPath, 'ROOTSECRET');
+  const linkName = 'graphify-escape-link.wav';
+  const linkPath = path.join(ROOT, linkName);
+  fs.symlinkSync(secretPath, linkPath);
+
+  const server = await listen();
+  try {
+    const streamed = await request(server, 'GET', `/api/music/stream?path=${linkName}`);
+    assert.equal(streamed.status, 404);
+    assert.notEqual(streamed.raw, 'ROOTSECRET');
+
+    const probed = await request(server, 'GET', `/api/file?path=${linkName}`);
+    assert.equal(probed.json.exists, false);
+  } finally {
+    server.close();
+    fs.rmSync(linkPath, { force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });

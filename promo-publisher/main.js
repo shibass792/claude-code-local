@@ -266,9 +266,15 @@ ipcMain.handle('media:resolve-path', async (_event, relativePath) => {
 });
 
 ipcMain.handle('approval:approve-and-publish', async (_event, campaignData) => {
-  emitLog('info', `Publishing ${campaignData.id} to ${(campaignData.platforms ?? []).join(', ')}`);
+  const campaignId = campaignData?.id || campaignData?.campaignId;
+  emitLog('info', `Publishing ${campaignId} to ${(campaignData?.platforms ?? []).join(', ')}`);
 
-  const result = await approvalEngine.publishCampaign(campaignData, {
+  const result = await approvalEngine.publishApprovedCampaign(campaignId, {
+    captionHe: campaignData?.captionHe,
+    captionEn: campaignData?.captionEn,
+    hashtags: campaignData?.hashtags,
+    platforms: campaignData?.platforms,
+  }, {
     onProgress: (p) =>
       emitLog('info', `Publish ${p.platform ?? ''} ${p.stage ?? p.status ?? ''}`.trim()),
   });
@@ -278,8 +284,8 @@ ipcMain.handle('approval:approve-and-publish', async (_event, campaignData) => {
     emitLog(
       'ok',
       result.dryRun
-        ? `Dry run complete for ${campaignData.id} — no API call was made`
-        : `Published ${campaignData.id}${urls.length ? ` — ${urls.map(([k, v]) => `${k}: ${v}`).join(' · ')}` : ''}`,
+        ? `Dry run complete for ${campaignId} — no API call was made`
+        : `Published ${campaignId}${urls.length ? ` — ${urls.map(([k, v]) => `${k}: ${v}`).join(' · ')}` : ''}`,
     );
   } else {
     emitLog('error', `Publish failed: ${result.error}`);
@@ -288,7 +294,7 @@ ipcMain.handle('approval:approve-and-publish', async (_event, campaignData) => {
   if (result.success && Notification.isSupported()) {
     new Notification({
       title: result.dryRun ? 'הרצה יבשה הושלמה (ללא פרסום)' : 'הפרסום הושלם בהצלחה! 🚀',
-      body: `הסרטון ${campaignData.title} — ${(campaignData.platforms ?? []).join(', ')}`,
+      body: `הסרטון ${campaignId} — ${(campaignData?.platforms ?? []).join(', ')}`,
     }).show();
   }
 

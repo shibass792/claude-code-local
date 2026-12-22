@@ -44,40 +44,59 @@ const AUDIO_TYPES = Object.freeze({
   '.aif': 'audio/aiff',
 });
 
-function isInsideRoot(absolutePath) {
-  if (!absolutePath) {
-    return false;
+function realpathOrNull(filePath) {
+  try {
+    return fs.realpathSync(filePath);
+  } catch {
+    return null;
   }
-  const resolved = path.resolve(absolutePath);
-  return resolved === ROOT || resolved.startsWith(`${ROOT}${path.sep}`);
+}
+
+function isPathInside(realPath, realRoot) {
+  return realPath === realRoot || realPath.startsWith(`${realRoot}${path.sep}`);
+}
+
+function containedRealFile(filePath, roots) {
+  const realFile = realpathOrNull(filePath);
+  if (!realFile) {
+    return null;
+  }
+  const allowed = roots.map((root) => realpathOrNull(root)).filter(Boolean);
+  if (!allowed.some((root) => isPathInside(realFile, root))) {
+    return null;
+  }
+  try {
+    return fs.statSync(realFile).isFile() ? realFile : null;
+  } catch {
+    return null;
+  }
 }
 
 function safeResolve(relativePath) {
   const absolute = resolveFromRoot(relativePath);
-  if (!absolute || !isInsideRoot(absolute)) {
+  if (!absolute) {
     return null;
   }
-  return absolute;
+  return containedRealFile(absolute, [ROOT]);
 }
 
-function isReadableFile(filePath) {
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch {
-    return false;
+function streamRoots() {
+  const roots = new Set([ROOT, OUTPUT_DIR, ...library.getScanRoots()]);
+  for (const root of library.getIndex()?.roots ?? []) {
+    roots.add(root);
   }
+  return [...roots];
 }
 
 function resolveStreamPath(idOrPath) {
   const track = library.findTrack(idOrPath);
-  if (track?.path && isReadableFile(track.path)) {
-    return track.path;
+  if (track?.path) {
+    const contained = containedRealFile(track.path, streamRoots());
+    if (contained) {
+      return contained;
+    }
   }
-  const fromRoot = safeResolve(idOrPath);
-  if (fromRoot && isReadableFile(fromRoot)) {
-    return fromRoot;
-  }
-  return null;
+  return safeResolve(idOrPath);
 }
 
 function sendFile(res, filePath, req) {
@@ -128,6 +147,14 @@ function corsHeadersFor(req) {
     process.env.STUDIO_ALLOWED_ORIGINS,
     'Content-Type,Authorization,X-Studio-Token,X-Filename',
   );
+}
+
+function rejectUnauthorized(req, res) {
+  if (isAuthorizedOperator(req)) {
+    return false;
+  }
+  sendJson(res, 401, { ok: false, mock: false, error: 'Unauthorized: operator token required' }, req);
+  return true;
 }
 
 function isAuthorizedOperator(req) {
@@ -282,8 +309,7 @@ async function handleApprovalRoutes(pathname, method, req, res) {
   if (method !== 'POST') {
     return false;
   }
-  if (!isAuthorizedOperator(req)) {
-    sendJson(res, 401, { ok: false, mock: false, error: 'Unauthorized: operator token required' }, req);
+  if (rejectUnauthorized(req, res)) {
     return true;
   }
   const body = await readBody(req);
@@ -353,6 +379,9 @@ async function handleMusicRoutes(pathname, method, url, req, res) {
     return true;
   }
   if (pathname === '/api/music/scan' && method === 'POST') {
+    if (rejectUnauthorized(req, res)) {
+      return true;
+    }
     sendResult(res, await library.scanLibrary(), req, 502);
     return true;
   }
@@ -373,14 +402,23 @@ async function handleCoreRoutes(pathname, method, url, req, res) {
     return true;
   }
   if (pathname === '/api/radar/scan' && method === 'POST') {
+    if (rejectUnauthorized(req, res)) {
+      return true;
+    }
     sendResult(res, await radar.scanWatchlist(), req, 502);
     return true;
   }
   if (pathname === '/api/hooks' && method === 'POST') {
+    if (rejectUnauthorized(req, res)) {
+      return true;
+    }
     sendResult(res, await hooks.generateHooks(await readBody(req)), req, 502);
     return true;
   }
   if (pathname === '/api/render' && method === 'POST') {
+    if (rejectUnauthorized(req, res)) {
+      return true;
+    }
     sendResult(res, await approval.createCampaignFromAudio(await readBody(req)), req, 502);
     return true;
   }
@@ -394,6 +432,9 @@ async function handleUtilityRoutes(pathname, method, url, req, res) {
     return true;
   }
   if (pathname === '/api/connections/verify' && method === 'POST') {
+    if (rejectUnauthorized(req, res)) {
+      return true;
+    }
     sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify: true })) }, req);
     return true;
   }
@@ -496,7 +537,6 @@ module.exports = {
   createStudioApiServer,
   listenStudioApi,
   handle,
-  isReadableFile,
   resolveStreamPath,
   getOperatorToken,
   isAllowedOrigin,
