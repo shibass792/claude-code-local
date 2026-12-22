@@ -2,7 +2,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '../config/.env
 
 const fs = require('fs');
 const path = require('path');
-const { createTemporaryPublicUrl } = require('./tunnel');
+const tunnel = require('./tunnel');
 const metaPublisher = require('./publishers/meta');
 const tiktokPublisher = require('./publishers/tiktok');
 const ai = require('./ai');
@@ -20,6 +20,9 @@ const {
 
 /** Every target platform pulls the file over the public internet. */
 const PLATFORMS_REQUIRING_PUBLIC_URL = new Set(['instagram', 'facebook', 'tiktok']);
+
+/** Campaign ids with an in-flight publish — prevents double-submit duplicate posts. */
+const publishingIds = new Set();
 
 function isDryRun() {
   return process.env.PUBLISH_DRY_RUN === '1';
@@ -274,113 +277,125 @@ async function publishCampaign(campaignData, { onProgress } = {}) {
     throw new Error('Campaign id is required');
   }
 
-  if (!campaignData.watched) {
+  if (publishingIds.has(campaignData.id)) {
     return {
       success: false,
-      error: 'יש לצפות בסרטון לפחות פעם אחת לפני פרסום',
+      error: 'פרסום כבר בתהליך עבור הקמפיין הזה',
     };
   }
-
-  const platforms = campaignData.platforms ?? [];
-  if (!platforms.length) {
-    return { success: false, error: 'לא נבחרה אף פלטפורמה לפרסום' };
-  }
-
-  const dryRun = isDryRun();
-
-  // Dry run is an explicit, labelled mode — never an accidental fallback.
-  if (dryRun) {
-    const results = platforms.map((platform) => ({
-      platform,
-      success: true,
-      dryRun: true,
-      url: null,
-      note: 'PUBLISH_DRY_RUN=1 — no API call was made',
-    }));
-
-    const entry = {
-      campaignId: campaignData.id,
-      publishedAt: new Date().toISOString(),
-      platforms,
-      dryRun: true,
-      tunnelMode: 'none',
-      publicVideoUrl: null,
-      results,
-      urls: {},
-    };
-    appendPublishResult(entry);
-
-    return { success: true, dryRun: true, campaignId: campaignData.id, results, urls: {} };
-  }
-
-  const videoPath = resolveFromRoot(campaignData.videoPath);
-  if (!videoPath || !fs.existsSync(videoPath)) {
-    return {
-      success: false,
-      error: `קובץ הווידאו לא נמצא: ${campaignData.videoPath ?? '(ריק)'} — הרץ רינדור לפני פרסום`,
-    };
-  }
-
-  let tunnelHandle = null;
+  publishingIds.add(campaignData.id);
 
   try {
-    onProgress?.({ stage: 'tunnel' });
-    // Tunnel resolves and serves only a sanitized path under an allowed root.
-    tunnelHandle = await createTemporaryPublicUrl(campaignData.videoPath);
-    const publicVideoUrl = tunnelHandle.url;
-
-    const needsPublic = platforms.some((platform) => PLATFORMS_REQUIRING_PUBLIC_URL.has(platform));
-    if (needsPublic && !publicVideoUrl.startsWith('https://')) {
+    if (!campaignData.watched) {
       return {
         success: false,
-        error:
-          'הפלטפורמות דורשות כתובת HTTPS ציבורית לקובץ. התקן cloudflared או הגדר ' +
-          'CLOUDFLARE_TUNNEL_TOKEN ב-config/.env (הכתובת הנוכחית מקומית בלבד).',
-        tunnelMode: tunnelHandle.mode,
+        error: 'יש לצפות בסרטון לפחות פעם אחת לפני פרסום',
       };
     }
 
-    onProgress?.({ stage: 'publish' });
-    const results = await publishToPlatforms(campaignData, publicVideoUrl, onProgress);
-
-    const succeeded = results.filter((item) => item.success);
-    const failed = results.filter((item) => !item.success);
-    const allSucceeded = results.length > 0 && failed.length === 0;
-    const urls = collectUrls(results);
-
-    // Only clear the queue when every selected platform really accepted the post.
-    if (allSucceeded) {
-      rejectCampaign(campaignData.id);
+    const platforms = campaignData.platforms ?? [];
+    if (!platforms.length) {
+      return { success: false, error: 'לא נבחרה אף פלטפורמה לפרסום' };
     }
 
-    const entry = {
-      campaignId: campaignData.id,
-      publishedAt: new Date().toISOString(),
-      platforms,
-      dryRun: false,
-      tunnelMode: tunnelHandle?.mode ?? 'none',
-      publicVideoUrl,
-      results,
-      urls,
-      partial: succeeded.length > 0 && failed.length > 0,
-    };
-    appendPublishResult(entry);
+    const dryRun = isDryRun();
 
-    return {
-      success: allSucceeded,
-      partial: entry.partial,
-      publishedAt: entry.publishedAt,
-      campaignId: campaignData.id,
-      urls,
-      results,
-      ...(failed.length
-        ? { error: failed.map((f) => `${f.platform}: ${f.error}`).join(' · ') }
-        : {}),
-    };
+    // Dry run is an explicit, labelled mode — never an accidental fallback.
+    if (dryRun) {
+      const results = platforms.map((platform) => ({
+        platform,
+        success: true,
+        dryRun: true,
+        url: null,
+        note: 'PUBLISH_DRY_RUN=1 — no API call was made',
+      }));
+
+      const entry = {
+        campaignId: campaignData.id,
+        publishedAt: new Date().toISOString(),
+        platforms,
+        dryRun: true,
+        tunnelMode: 'none',
+        publicVideoUrl: null,
+        results,
+        urls: {},
+      };
+      appendPublishResult(entry);
+
+      return { success: true, dryRun: true, campaignId: campaignData.id, results, urls: {} };
+    }
+
+    const videoPath = resolveFromRoot(campaignData.videoPath);
+    if (!videoPath || !fs.existsSync(videoPath)) {
+      return {
+        success: false,
+        error: `קובץ הווידאו לא נמצא: ${campaignData.videoPath ?? '(ריק)'} — הרץ רינדור לפני פרסום`,
+      };
+    }
+
+    let tunnelHandle = null;
+
+    try {
+      onProgress?.({ stage: 'tunnel' });
+      // Tunnel resolves and serves only a sanitized path under an allowed root.
+      tunnelHandle = await tunnel.createTemporaryPublicUrl(campaignData.videoPath);
+      const publicVideoUrl = tunnelHandle.url;
+
+      const needsPublic = platforms.some((platform) => PLATFORMS_REQUIRING_PUBLIC_URL.has(platform));
+      if (needsPublic && !publicVideoUrl.startsWith('https://')) {
+        return {
+          success: false,
+          error:
+            'הפלטפורמות דורשות כתובת HTTPS ציבורית לקובץ. התקן cloudflared או הגדר ' +
+            'CLOUDFLARE_TUNNEL_TOKEN ב-config/.env (הכתובת הנוכחית מקומית בלבד).',
+          tunnelMode: tunnelHandle.mode,
+        };
+      }
+
+      onProgress?.({ stage: 'publish' });
+      const results = await publishToPlatforms(campaignData, publicVideoUrl, onProgress);
+
+      const succeeded = results.filter((item) => item.success);
+      const failed = results.filter((item) => !item.success);
+      const allSucceeded = results.length > 0 && failed.length === 0;
+      const urls = collectUrls(results);
+
+      // Only clear the queue when every selected platform really accepted the post.
+      if (allSucceeded) {
+        rejectCampaign(campaignData.id);
+      }
+
+      const entry = {
+        campaignId: campaignData.id,
+        publishedAt: new Date().toISOString(),
+        platforms,
+        dryRun: false,
+        tunnelMode: tunnelHandle?.mode ?? 'none',
+        publicVideoUrl,
+        results,
+        urls,
+        partial: succeeded.length > 0 && failed.length > 0,
+      };
+      appendPublishResult(entry);
+
+      return {
+        success: allSucceeded,
+        partial: entry.partial,
+        publishedAt: entry.publishedAt,
+        campaignId: campaignData.id,
+        urls,
+        results,
+        ...(failed.length
+          ? { error: failed.map((f) => `${f.platform}: ${f.error}`).join(' · ') }
+          : {}),
+      };
+    } finally {
+      if (tunnelHandle?.close) {
+        await tunnelHandle.close();
+      }
+    }
   } finally {
-    if (tunnelHandle?.close) {
-      await tunnelHandle.close();
-    }
+    publishingIds.delete(campaignData.id);
   }
 }
 

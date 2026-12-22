@@ -171,6 +171,80 @@ test('publishApprovedCampaign ignores a forged watched flag', async () => {
   assert.match(missing.error, /pending queue/);
 });
 
+test('blocks concurrent publish for the same campaign id', async () => {
+  const rendersDir = path.join(process.env.SHIBASS_OUTPUT_DIR, 'renders');
+  fs.mkdirSync(rendersDir, { recursive: true });
+  const videoRel = path.join('output', 'renders', 'lock-test.mp4');
+  // resolveFromRoot is rooted at promo-publisher/, so place the file there.
+  const videoAbs = path.join(__dirname, '..', videoRel);
+  fs.mkdirSync(path.dirname(videoAbs), { recursive: true });
+  fs.writeFileSync(videoAbs, Buffer.from('fake-mp4'));
+
+  writeJson(PENDING_DB, [{
+    id: 'lock1',
+    title: 'Lock',
+    watched: true,
+    platforms: ['instagram'],
+    videoPath: videoRel.replace(/\\/g, '/'),
+  }]);
+
+  let release;
+  const hold = new Promise((resolve) => {
+    release = resolve;
+  });
+  const originalTunnel = tunnel.createTemporaryPublicUrl;
+  const meta = require('../modules/publishers/meta');
+  const originalIg = meta.publishInstagramReel;
+
+  tunnel.createTemporaryPublicUrl = async () => {
+    await hold;
+    return {
+      url: 'https://example.trycloudflare.com/lock-test.mp4',
+      mode: 'cloudflared',
+      close: async () => {},
+    };
+  };
+  meta.publishInstagramReel = async () => ({
+    platform: 'instagram',
+    success: true,
+    id: 'ig_1',
+    url: 'https://www.instagram.com/reel/ig_1/',
+  });
+
+  try {
+    await withEnv({ PUBLISH_DRY_RUN: undefined }, async () => {
+      const first = approval.publishCampaign({
+        id: 'lock1',
+        title: 'Lock',
+        watched: true,
+        platforms: ['instagram'],
+        videoPath: videoRel.replace(/\\/g, '/'),
+      });
+      // Let the first call acquire the lock and reach the tunnel await.
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const second = await approval.publishCampaign({
+        id: 'lock1',
+        title: 'Lock',
+        watched: true,
+        platforms: ['instagram'],
+        videoPath: videoRel.replace(/\\/g, '/'),
+      });
+      assert.equal(second.success, false);
+      assert.match(second.error, /בתהליך|progress/i);
+
+      release();
+      const result = await first;
+      assert.equal(result.success, true);
+    });
+  } finally {
+    tunnel.createTemporaryPublicUrl = originalTunnel;
+    meta.publishInstagramReel = originalIg;
+    release?.();
+    fs.rmSync(videoAbs, { force: true });
+  }
+});
+
 test('publishCampaign requires the watch gate', async () => {
   const result = await approval.publishCampaign({
     id: 'test_unwatched',
