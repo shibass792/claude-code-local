@@ -2,7 +2,11 @@ const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { resolveTrustedRelativeVideoPath, assertLoopbackHttpUrl } = require('./safe-io');
+const {
+  resolveTrustedRelativeVideoPath,
+  resolveTrustedVideoFile,
+  assertLoopbackHttpUrl,
+} = require('./safe-io');
 
 const DEFAULT_PORT = 17890;
 
@@ -42,20 +46,9 @@ function closeHttpServer(server) {
 }
 
 function resolveExistingMediaFile(filePath) {
-  if (typeof filePath === 'string' && path.isAbsolute(filePath)) {
-    let stat;
-    try {
-      stat = fs.statSync(filePath);
-    } catch {
-      throw new Error(`Media file not found: ${filePath}`);
-    }
-    if (!stat.isFile()) {
-      throw new Error(`Media file not found: ${filePath}`);
-    }
-    return { resolvedPath: filePath, stat };
-  }
-
-  const resolvedPath = resolveTrustedRelativeVideoPath(filePath);
+  // Absolute and relative paths both go through realpath + video-extension
+  // confinement so a direct startStaticServer('/etc/passwd') cannot bypass.
+  const resolvedPath = resolveTrustedVideoFile(filePath);
   return { resolvedPath, stat: fs.statSync(resolvedPath) };
 }
 

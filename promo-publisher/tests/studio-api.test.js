@@ -336,6 +336,14 @@ test('mutating studio routes reject requests without the operator token', async 
       assert.equal(res.status, 401, pathName);
       assert.equal(res.json.ok, false);
     }
+
+    const liveVerify = await request(server, 'GET', '/api/connections?verify=1');
+    assert.equal(liveVerify.status, 401);
+    assert.equal(liveVerify.json.ok, false);
+
+    const statusOnly = await request(server, 'GET', '/api/connections');
+    assert.equal(statusOnly.status, 200);
+    assert.equal(statusOnly.json.ok, true);
   } finally {
     server.close();
   }

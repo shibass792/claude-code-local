@@ -4,6 +4,9 @@ const { OUTPUT_DIR, ROOT, sanitizeRelativePath } = require('./store');
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost']);
 
+/** Only real video containers — blocks tunnel/publish of .env / source / configs. */
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.webm', '.mkv', '.m4v']);
+
 function allowedMediaRoots() {
   const roots = [path.resolve(ROOT), path.resolve(OUTPUT_DIR)];
   const shibassRoot = process.env.SHIBASS_ROOT;
@@ -22,6 +25,44 @@ function isPathUnderRoot(resolvedPath, rootDir) {
   return true;
 }
 
+function realpathOrNull(filePath) {
+  try {
+    return fs.realpathSync(filePath);
+  } catch {
+    return null;
+  }
+}
+
+function isAllowedVideoFile(realPath) {
+  if (!realPath || !VIDEO_EXTENSIONS.has(path.extname(realPath).toLowerCase())) {
+    return false;
+  }
+  try {
+    return fs.statSync(realPath).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function containedRealVideo(candidatePath, roots = allowedMediaRoots()) {
+  const realFile = realpathOrNull(candidatePath);
+  if (!realFile || !isAllowedVideoFile(realFile)) {
+    return null;
+  }
+  const allowed = roots.map((root) => realpathOrNull(root)).filter(Boolean);
+  if (!allowed.some((root) => isPathUnderRoot(realFile, root) || realFile === root)) {
+    return null;
+  }
+  return realFile;
+}
+
+/**
+ * Resolve a campaign video path for the public publish tunnel.
+ * Lexical sanitize alone is not enough: existsSync follows symlinks while
+ * returning the link path, so a renders/*.mp4 → config/.env link would be
+ * served as video/mp4 to Cloudflare/Meta/TikTok. Realpath + video extension
+ * close that hole.
+ */
 function resolveTrustedRelativeVideoPath(relativeVideoPath) {
   const safeRelative = sanitizeRelativePath(relativeVideoPath);
   if (!safeRelative) {
@@ -30,11 +71,29 @@ function resolveTrustedRelativeVideoPath(relativeVideoPath) {
   const roots = allowedMediaRoots();
   for (const root of roots) {
     const resolved = path.resolve(root, safeRelative);
-    if (isPathUnderRoot(resolved, root) && fs.existsSync(resolved)) {
-      return resolved;
+    if (!isPathUnderRoot(resolved, root)) {
+      continue;
+    }
+    const contained = containedRealVideo(resolved, roots);
+    if (contained) {
+      return contained;
     }
   }
   throw new Error('Media file not found under allowed directories');
+}
+
+function resolveTrustedVideoFile(filePath) {
+  if (typeof filePath !== 'string' || !filePath || filePath.includes('\0')) {
+    throw new Error('Invalid media path');
+  }
+  if (path.isAbsolute(filePath)) {
+    const contained = containedRealVideo(filePath);
+    if (!contained) {
+      throw new Error('Media file not found under allowed directories');
+    }
+    return contained;
+  }
+  return resolveTrustedRelativeVideoPath(filePath);
 }
 
 function assertLoopbackHttpUrl(localUrl) {
@@ -127,7 +186,9 @@ function assertAllowedExternalUrl(rawUrl) {
 }
 
 module.exports = {
+  VIDEO_EXTENSIONS,
   resolveTrustedRelativeVideoPath,
+  resolveTrustedVideoFile,
   assertLoopbackHttpUrl,
   assertAllowedExternalUrl,
   toPermittedExternalUrl,

@@ -353,7 +353,8 @@ test('tunnel startCloudflared rejects cleanly on missing binary instead of crash
 });
 
 test('tunnel startStaticServer serves percent-encoded filenames with Content-Length', async () => {
-  const fileWithSpaces = path.join(TMP, 'My Clip Test.mp4');
+  // Must live under an allowed media root (SHIBASS_OUTPUT_DIR), not an arbitrary tmpdir.
+  const fileWithSpaces = path.join(process.env.SHIBASS_OUTPUT_DIR, 'My Clip Test.mp4');
   fs.writeFileSync(fileWithSpaces, Buffer.from('mp4-bytes'));
   const srv = await tunnel.startStaticServer(fileWithSpaces, 0);
   try {
@@ -373,6 +374,24 @@ test('tunnel startStaticServer serves percent-encoded filenames with Content-Len
     assert.equal(res.body, 'mp4-bytes');
   } finally {
     await srv.close();
+  }
+});
+
+test('tunnel startStaticServer refuses non-video files and symlink escapes', () => {
+  // Confinement throws synchronously before listen() — use throws, not rejects.
+  const packageJson = path.join(__dirname, '..', 'package.json');
+  assert.throws(() => tunnel.startStaticServer(packageJson), /not found|Invalid media/);
+
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shibass-tunnel-out-'));
+  const secretPath = path.join(outsideDir, 'secret.env');
+  fs.writeFileSync(secretPath, 'META_ACCESS_TOKEN=leak-me\n');
+  const linkPath = path.join(process.env.SHIBASS_OUTPUT_DIR, 'escape-secret.mp4');
+  fs.symlinkSync(secretPath, linkPath);
+  try {
+    assert.throws(() => tunnel.startStaticServer(linkPath), /not found|Invalid media/);
+  } finally {
+    fs.rmSync(linkPath, { force: true });
+    fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });
 

@@ -428,6 +428,12 @@ async function handleCoreRoutes(pathname, method, url, req, res) {
 async function handleUtilityRoutes(pathname, method, url, req, res) {
   if (pathname === '/api/connections' && method === 'GET') {
     const verify = url.searchParams.get('verify') === '1';
+    // Live token probes must require the operator token (same as POST /verify).
+    // Unauthenticated ?verify=1 was a side door that burned Meta/TikTok API calls
+    // and returned bound account identity to any local client.
+    if (verify && rejectUnauthorized(req, res)) {
+      return true;
+    }
     sendJson(res, 200, { ok: true, ...(await approval.getConnectionHealth({ verify })) }, req);
     return true;
   }
