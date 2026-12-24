@@ -397,3 +397,93 @@ test('stream refuses a repository symlink that points outside the root', async (
     fs.rmSync(outsideDir, { recursive: true, force: true });
   }
 });
+
+test('music stream refuses non-audio files under the app root via safeResolve', async () => {
+  const secretRel = path.join('config', 'envsecret.txt');
+  const secretPath = path.join(ROOT, secretRel);
+  fs.mkdirSync(path.dirname(secretPath), { recursive: true });
+  fs.writeFileSync(secretPath, 'SECRET_TOKEN=abc123\n');
+
+  const server = await listen();
+  try {
+    const streamed = await request(server, 'GET', `/api/music/stream/${secretRel.replace(/\\/g, '/')}`);
+    assert.equal(streamed.status, 404);
+    assert.equal(streamed.json.ok, false);
+    assert.notEqual(streamed.raw, 'SECRET_TOKEN=abc123\n');
+  } finally {
+    server.close();
+    fs.rmSync(secretPath, { force: true });
+  }
+});
+
+test('music stream ignores poisoned index.roots outside configured scan roots', async () => {
+  const outsideDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'shibass-index-poison-'));
+  const walletPath = path.join(outsideDir, 'wallet.dat');
+  fs.writeFileSync(walletPath, 'PRIVATE_WALLET_BYTES');
+
+  fs.writeFileSync(library.MUSIC_INDEX, JSON.stringify({
+    scannedAt: new Date().toISOString(),
+    roots: [outsideDir],
+    totals: { all: 1, audio: 1, midi: 0, project: 0 },
+    tracks: [{
+      path: walletPath,
+      name: 'wallet.dat',
+      fileName: 'wallet.dat',
+      displayName: 'wallet.dat',
+      category: 'audio',
+    }],
+  }));
+
+  const server = await listen();
+  try {
+    const streamed = await request(server, 'GET', '/api/music/stream/wallet.dat');
+    assert.equal(streamed.status, 404);
+    assert.equal(streamed.json.ok, false);
+    assert.notEqual(streamed.raw, 'PRIVATE_WALLET_BYTES');
+  } finally {
+    server.close();
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
+
+test('music stream refuses an in-root audio symlink whose realpath is non-audio', async () => {
+  const secretPath = path.join(ROOT, 'config', 'envsecret.txt');
+  fs.mkdirSync(path.dirname(secretPath), { recursive: true });
+  fs.writeFileSync(secretPath, 'SECRET_TOKEN=abc123\n');
+
+  const mediaDir = path.join(ROOT, 'media');
+  fs.mkdirSync(mediaDir, { recursive: true });
+  const linkName = 'drop.wav';
+  const linkPath = path.join(mediaDir, linkName);
+  try {
+    fs.unlinkSync(linkPath);
+  } catch {
+    // absent is fine
+  }
+  fs.symlinkSync(secretPath, linkPath);
+
+  fs.writeFileSync(library.MUSIC_INDEX, JSON.stringify({
+    scannedAt: new Date().toISOString(),
+    roots: [ROOT],
+    totals: { all: 1, audio: 1, midi: 0, project: 0 },
+    tracks: [{
+      path: linkPath,
+      name: 'drop',
+      fileName: linkName,
+      displayName: 'drop',
+      category: 'audio',
+    }],
+  }));
+
+  const server = await listen();
+  try {
+    const streamed = await request(server, 'GET', `/api/music/stream/${linkName}`);
+    assert.equal(streamed.status, 404);
+    assert.equal(streamed.json.ok, false);
+    assert.notEqual(streamed.raw, 'SECRET_TOKEN=abc123\n');
+  } finally {
+    server.close();
+    fs.rmSync(linkPath, { force: true });
+    fs.rmSync(secretPath, { force: true });
+  }
+});

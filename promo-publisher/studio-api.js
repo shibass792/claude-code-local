@@ -81,22 +81,39 @@ function safeResolve(relativePath) {
 }
 
 function streamRoots() {
-  const roots = new Set([ROOT, OUTPUT_DIR, ...library.getScanRoots()]);
-  for (const root of library.getIndex()?.roots ?? []) {
-    roots.add(root);
-  }
-  return [...roots];
+  // Only configured scan roots + app/output dirs. Never trust music_index.json
+  // roots — that file is mutable on-disk state and must not expand the
+  // unauthenticated stream allowlist.
+  return [...new Set([ROOT, OUTPUT_DIR, ...library.getScanRoots()])];
 }
 
+function isStreamableAudioFile(realFilePath) {
+  if (!realFilePath) {
+    return false;
+  }
+  const ext = path.extname(realFilePath).toLowerCase();
+  return Object.prototype.hasOwnProperty.call(AUDIO_TYPES, ext);
+}
+
+/**
+ * Unauthenticated GET /api/music/stream must only ever yield a real audio file
+ * under an allowed root. Apply the extension check to the realpath so
+ * safeResolve fallbacks, poisoned index entries, and *.wav → secret symlinks
+ * cannot exfiltrate config/.env or other non-audio files as octet-stream.
+ */
 function resolveStreamPath(idOrPath) {
   const track = library.findTrack(idOrPath);
   if (track?.path) {
     const contained = containedRealFile(track.path, streamRoots());
-    if (contained) {
+    if (isStreamableAudioFile(contained)) {
       return contained;
     }
   }
-  return safeResolve(idOrPath);
+  const fromRoot = safeResolve(idOrPath);
+  if (isStreamableAudioFile(fromRoot)) {
+    return fromRoot;
+  }
+  return null;
 }
 
 function sendFile(res, filePath, req) {
@@ -112,8 +129,13 @@ function sendFile(res, filePath, req) {
     return;
   }
   const ext = path.extname(filePath).toLowerCase();
+  const contentType = AUDIO_TYPES[ext];
+  if (!contentType) {
+    sendJson(res, 404, { ok: false, mock: false, error: 'Track not found' }, req);
+    return;
+  }
   res.writeHead(200, {
-    'Content-Type': AUDIO_TYPES[ext] || 'application/octet-stream',
+    'Content-Type': contentType,
     'Content-Length': stat.size,
     ...corsHeadersFor(req),
     'Cache-Control': 'no-store',
