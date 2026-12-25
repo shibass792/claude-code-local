@@ -91,6 +91,20 @@ test('graph base pins an explicit API version', () => {
   assert.match(meta.GRAPH_BASE, /graph\.facebook\.com\/v\d+\.\d+$/);
 });
 
+test('Meta Graph calls always set an axios timeout (tunnel finally must run)', () => {
+  const fs = require('fs');
+  const src = fs.readFileSync(require.resolve('../modules/publishers/meta'), 'utf8');
+  assert.ok(meta.GRAPH_REQUEST_TIMEOUT_MS > 0);
+  const axiosCalls = [...src.matchAll(/axios\.(get|post)\(/g)];
+  assert.ok(axiosCalls.length >= 5, `expected several axios calls, got ${axiosCalls.length}`);
+  const timeoutMentions = [...src.matchAll(/\btimeout:\s*(GRAPH_REQUEST_TIMEOUT_MS|\d+)/g)];
+  assert.equal(
+    timeoutMentions.length,
+    axiosCalls.length,
+    'every axios.get/post must pass timeout so a hung Graph call cannot leave the Cloudflare tunnel open',
+  );
+});
+
 test('tiktok isConfigured requires token and client key', async () => {
   await withEnv(NO_TIKTOK, () => assert.equal(tiktok.isConfigured(), false));
   await withEnv({ TIKTOK_ACCESS_TOKEN: 'a', TIKTOK_CLIENT_KEY: 'k' }, () =>

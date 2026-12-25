@@ -17,6 +17,10 @@ const GRAPH_BASE = `https://graph.facebook.com/${GRAPH_VERSION}`;
 
 const CONTAINER_POLL_INTERVAL_MS = Number(process.env.META_POLL_INTERVAL_MS ?? 4000);
 const CONTAINER_POLL_TIMEOUT_MS = Number(process.env.META_POLL_TIMEOUT_MS ?? 300000);
+/** Per-request HTTP timeout — without this a hung Graph call never returns,
+ *  so publishCampaign's finally never closes the Cloudflare tunnel and the
+ *  public video URL keeps serving indefinitely. */
+const GRAPH_REQUEST_TIMEOUT_MS = Number(process.env.META_REQUEST_TIMEOUT_MS ?? 60000);
 
 function getMetaConfig() {
   return {
@@ -60,6 +64,7 @@ async function waitForContainer(creationId, accessToken, { onProgress } = {}) {
   for (;;) {
     const { data } = await axios.get(`${GRAPH_BASE}/${creationId}`, {
       params: { fields: 'status_code,status', access_token: accessToken },
+      timeout: GRAPH_REQUEST_TIMEOUT_MS,
     });
 
     const status = data.status_code;
@@ -87,6 +92,7 @@ async function fetchPermalink(mediaId, accessToken, field = 'permalink') {
   try {
     const { data } = await axios.get(`${GRAPH_BASE}/${mediaId}`, {
       params: { fields: field, access_token: accessToken },
+      timeout: GRAPH_REQUEST_TIMEOUT_MS,
     });
     return data[field] ?? null;
   } catch {
@@ -142,6 +148,7 @@ async function publishInstagramReel({ videoUrl, caption, shareToFeed = true, onP
         share_to_feed: shareToFeed,
         access_token: cfg.accessToken,
       },
+      timeout: GRAPH_REQUEST_TIMEOUT_MS,
     });
 
     const creationId = createRes.data.id;
@@ -155,6 +162,7 @@ async function publishInstagramReel({ videoUrl, caption, shareToFeed = true, onP
     onProgress?.({ stage: 'publish', creationId });
     const publishRes = await axios.post(`${GRAPH_BASE}/${cfg.igUserId}/media_publish`, null, {
       params: { creation_id: creationId, access_token: cfg.accessToken },
+      timeout: GRAPH_REQUEST_TIMEOUT_MS,
     });
 
     const mediaId = publishRes.data.id;
@@ -208,6 +216,7 @@ async function publishFacebookVideo({ videoUrl, caption, onProgress }) {
         description: caption,
         access_token: cfg.accessToken,
       },
+      timeout: GRAPH_REQUEST_TIMEOUT_MS,
     });
 
     const videoId = res.data.id;
@@ -231,6 +240,7 @@ async function publishFacebookVideo({ videoUrl, caption, onProgress }) {
 module.exports = {
   GRAPH_VERSION,
   GRAPH_BASE,
+  GRAPH_REQUEST_TIMEOUT_MS,
   getMetaConfig,
   isConfigured,
   describeGraphError,
