@@ -192,6 +192,34 @@ test('publishCampaign requires at least one platform', async () => {
   assert.match(result.error, /פלטפורמה/);
 });
 
+test('publishCampaign rejects unknown platforms before false success', async () => {
+  writeJson(PENDING_DB, [
+    {
+      id: 'test_unknown_platform',
+      title: 'Typo platforms',
+      watched: true,
+      platforms: ['instagram', 'youtube'],
+    },
+  ]);
+
+  await withEnv({ PUBLISH_DRY_RUN: '1' }, async () => {
+    const result = await approval.publishCampaign({
+      id: 'test_unknown_platform',
+      title: 'Typo platforms',
+      watched: true,
+      platforms: ['instagram', 'youtube'],
+    });
+
+    assert.equal(result.success, false);
+    assert.match(result.error, /youtube|לא נתמכות/);
+    assert.equal(
+      approval.getPendingQueue().some((item) => item.id === 'test_unknown_platform'),
+      true,
+      'campaign must stay in the queue when an unsupported platform is requested',
+    );
+  });
+});
+
 test('publishCampaign requires an id', async () => {
   await assert.rejects(() => approval.publishCampaign({ watched: true }), /Campaign id/);
 });

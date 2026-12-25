@@ -21,8 +21,29 @@ const {
 /** Every target platform pulls the file over the public internet. */
 const PLATFORMS_REQUIRING_PUBLIC_URL = new Set(['instagram', 'facebook', 'tiktok']);
 
+/** Only these names are attempted by publishToPlatforms. */
+const SUPPORTED_PLATFORMS = Object.freeze(['instagram', 'facebook', 'tiktok']);
+const SUPPORTED_PLATFORM_SET = new Set(SUPPORTED_PLATFORMS);
+
 function isDryRun() {
   return process.env.PUBLISH_DRY_RUN === '1';
+}
+
+/**
+ * Names the publisher will silently ignore. Unknown entries used to produce
+ * no result row, so success on the known subset reported success:true and
+ * deleted the campaign from the pending queue.
+ */
+function unsupportedPlatforms(platforms) {
+  const list = Array.isArray(platforms) ? platforms : [];
+  const unique = [
+    ...new Set(
+      list
+        .map((name) => String(name ?? '').toLowerCase().trim())
+        .filter(Boolean),
+    ),
+  ];
+  return unique.filter((name) => !SUPPORTED_PLATFORM_SET.has(name));
 }
 
 function buildCaption(campaign) {
@@ -286,6 +307,16 @@ async function publishCampaign(campaignData, { onProgress } = {}) {
     return { success: false, error: 'לא נבחרה אף פלטפורמה לפרסום' };
   }
 
+  const unknown = unsupportedPlatforms(platforms);
+  if (unknown.length) {
+    return {
+      success: false,
+      error:
+        `פלטפורמות לא נתמכות: ${unknown.join(', ')} ` +
+        `(נתמכות: ${SUPPORTED_PLATFORMS.join(', ')})`,
+    };
+  }
+
   const dryRun = isDryRun();
 
   // Dry run is an explicit, labelled mode — never an accidental fallback.
@@ -465,6 +496,8 @@ async function getConnectionHealth({ verify = false } = {}) {
 
 module.exports = {
   PLATFORMS_REQUIRING_PUBLIC_URL,
+  SUPPORTED_PLATFORMS,
+  unsupportedPlatforms,
   isDryRun,
   buildCaption,
   getPendingQueue,
