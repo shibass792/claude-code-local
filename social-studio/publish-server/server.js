@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { resolveMediaFile } = require('./lib/media');
-const { runLivePublish } = require('./lib/live-publish');
+const { runLivePublish, assertSupportedPlatforms } = require('./lib/live-publish');
 
 const ROOT = path.join(__dirname);
 const STUDIO_ROOT = path.join(__dirname, '..');
@@ -251,6 +251,9 @@ function assertApprovedPayload(body) {
   if (!Array.isArray(body.platforms) || !body.platforms.length) {
     throw new Error('בחר לפחות פלטפורמה אחת');
   }
+  // Dry-run used to mint fake URLs for any string (e.g. "twitter") and return
+  // ok:true; live mode ignored unknown names with no result row. Reject both.
+  assertSupportedPlatforms(body.platforms);
 }
 
 async function handlePublish(req, res, cfg) {

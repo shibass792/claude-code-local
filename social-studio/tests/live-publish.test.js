@@ -208,6 +208,39 @@ describe('live-publish orchestrator', () => {
     assert.equal(result.ok, false);
     assert.ok(result.error);
   });
+
+  it('rejects unknown platforms before posting (no false ok:true)', async () => {
+    let igCalled = false;
+    const result = await runLivePublish(
+      {
+        platforms: ['instagram', 'twitter', 'youtube'],
+        campaign: { id: 'c_unknown', captionEn: 'typo platforms' },
+        publicMediaUrl: 'https://cdn.example/live.mp4',
+      },
+      {
+        dryRun: false,
+        instagram: { accessToken: 'a', igUserId: 'ig' },
+      },
+      'job_unknown_platforms',
+      {
+        publishIg: async () => {
+          igCalled = true;
+          return {
+            ok: true,
+            platform: 'instagram',
+            mediaId: 'should-not-post',
+            url: 'https://instagram.com/reel/nope/',
+          };
+        },
+      }
+    );
+    assert.equal(igCalled, false);
+    assert.equal(result.ok, false);
+    assert.equal(result.publishedCount, 0);
+    assert.match(result.error, /twitter|youtube|לא נתמכות/);
+    assert.ok(result.results.some((row) => row.platform === 'twitter' && row.ok === false));
+    assert.ok(result.results.some((row) => row.platform === 'youtube' && row.ok === false));
+  });
 });
 
 describe('publish server live + media route', () => {

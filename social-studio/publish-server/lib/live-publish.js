@@ -11,12 +11,39 @@ const {
 const { publishInstagramReel, publishFacebookVideo } = require('./meta-publish');
 const { publishTikTokPullFromUrl } = require('./tiktok-publish');
 
+/** Only these names are attempted by the live orchestrator. */
+const SUPPORTED_PLATFORMS = Object.freeze(['instagram', 'facebook', 'tiktok']);
+const SUPPORTED_PLATFORM_SET = new Set(SUPPORTED_PLATFORMS);
+
 function normalizePlatforms(platforms) {
-  return (platforms || []).map((p) => String(p).toLowerCase());
+  return (platforms || []).map((p) => String(p).toLowerCase().trim()).filter(Boolean);
 }
 
 function wants(platforms, name) {
   return platforms.includes(name);
+}
+
+/**
+ * Names in `platforms` that the publisher will silently ignore.
+ * Callers must reject these before treating a publish as successful —
+ * otherwise IG/FB/TT success alone yields ok:true while the unknown
+ * names never ran, and the desktop queue marks the campaign PUBLISHED.
+ */
+function unsupportedPlatforms(platforms) {
+  const unique = [...new Set(normalizePlatforms(platforms))];
+  return unique.filter((name) => !SUPPORTED_PLATFORM_SET.has(name));
+}
+
+function assertSupportedPlatforms(platforms) {
+  const bad = unsupportedPlatforms(platforms);
+  if (bad.length) {
+    throw new Error(
+      `פלטפורמות לא נתמכות: ${bad.join(', ')} (נתמכות: ${SUPPORTED_PLATFORMS.join(', ')})`,
+    );
+  }
+  if (!normalizePlatforms(platforms).length) {
+    throw new Error('בחר לפחות פלטפורמה אחת');
+  }
 }
 
 async function prepareMediaUrl(payload, cfg, jobId, deps = {}) {
@@ -104,6 +131,31 @@ async function runLivePublish(payload, cfg, jobId, deps = {}) {
   const campaign = payload.campaign || {};
   const bucket = { results: [], urls: {}, errors: [] };
 
+  // Reject before staging or posting — unknown names used to be dropped with
+  // no result row, so success on the known subset reported ok:true.
+  const unknown = unsupportedPlatforms(platforms);
+  if (unknown.length || !platforms.length) {
+    const error = unknown.length
+      ? `פלטפורמות לא נתמכות: ${unknown.join(', ')} (נתמכות: ${SUPPORTED_PLATFORMS.join(', ')})`
+      : 'בחר לפחות פלטפורמה אחת';
+    return {
+      ok: false,
+      dryRun: false,
+      jobId,
+      mode: 'live',
+      error,
+      results: unknown.map((platform) => ({
+        platform,
+        ok: false,
+        skipped: false,
+        error: `unsupported platform: ${platform}`,
+      })),
+      urls: {},
+      publishedCount: 0,
+      inboxCount: 0,
+    };
+  }
+
   const { staged, resolved } = await prepareMediaUrl(payload, cfg, jobId, deps);
   if (!resolved.ok) {
     return {
@@ -182,7 +234,10 @@ async function runLivePublish(payload, cfg, jobId, deps = {}) {
 }
 
 module.exports = {
+  SUPPORTED_PLATFORMS,
   normalizePlatforms,
+  unsupportedPlatforms,
+  assertSupportedPlatforms,
   wants,
   prepareMediaUrl,
   runLivePublish,
