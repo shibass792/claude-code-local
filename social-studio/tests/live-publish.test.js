@@ -208,6 +208,42 @@ describe('live-publish orchestrator', () => {
     assert.equal(result.ok, false);
     assert.ok(result.error);
   });
+
+  it('keeps earlier platform results when a later publisher throws', async () => {
+    const result = await runLivePublish(
+      {
+        platforms: ['instagram', 'facebook'],
+        campaign: { id: 'c_partial_throw', captionEn: 'Partial' },
+        publicMediaUrl: 'https://cdn.example/live.mp4',
+      },
+      {
+        dryRun: false,
+        instagram: { accessToken: 'a', igUserId: 'ig' },
+        facebook: { accessToken: 'b', pageId: 'page' },
+      },
+      'job_partial_throw',
+      {
+        publishIg: async () => ({
+          ok: true,
+          platform: 'instagram',
+          mediaId: 'ig_ok',
+          url: 'https://instagram.com/reel/ig_ok/',
+        }),
+        publishFb: async () => {
+          throw new Error('timeout POST graph.facebook.com');
+        },
+      }
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.results.length, 2);
+    assert.equal(result.results[0].ok, true);
+    assert.equal(result.results[0].platform, 'instagram');
+    assert.equal(result.results[1].ok, false);
+    assert.equal(result.results[1].platform, 'facebook');
+    assert.match(result.results[1].error, /timeout POST graph\.facebook\.com/);
+    assert.equal(result.urls.instagram, 'https://instagram.com/reel/ig_ok/');
+    assert.equal(result.publishedCount, 1);
+  });
 });
 
 describe('publish server live + media route', () => {

@@ -43,7 +43,19 @@ function recordPlatformResult(bucket, outcome) {
 }
 
 async function publishGraphPlatform(platform, publishFn, campaign, mediaUrl, platformCfg, deps) {
-  const outcome = await publishFn(campaign, mediaUrl, platformCfg, deps);
+  let outcome;
+  try {
+    outcome = await publishFn(campaign, mediaUrl, platformCfg, deps);
+  } catch (err) {
+    // A throw after an earlier platform already succeeded used to abort
+    // runLivePublish entirely (empty results) → desktop FAILED + retry
+    // double-posts the successful platform. Capture as a normal failure row.
+    outcome = {
+      ok: false,
+      platform,
+      error: err?.message || String(err),
+    };
+  }
   const recorded = {
     platform,
     result: { ...outcome, platform: outcome.platform || platform },
@@ -65,7 +77,16 @@ async function publishTikTokPlatform(campaign, mediaUrl, cfg, deps, publishTt) {
     accessToken: cfg.tiktok?.accessToken,
     openId: cfg.tiktok?.openId,
   };
-  const tt = await publishTt(campaign, mediaUrl, ttCfg, deps);
+  let tt;
+  try {
+    tt = await publishTt(campaign, mediaUrl, ttCfg, deps);
+  } catch (err) {
+    tt = {
+      ok: false,
+      platform: 'tiktok',
+      error: err?.message || String(err),
+    };
+  }
   const result = {
     ...tt,
     platform: tt.platform || 'tiktok',
