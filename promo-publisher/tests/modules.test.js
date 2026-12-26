@@ -376,6 +376,36 @@ test('tunnel startStaticServer serves percent-encoded filenames with Content-Len
   }
 });
 
+test('createTemporaryPublicUrl closes static server when cloudflared fails', async () => {
+  const clipName = `tunnel-leak-${Date.now()}.mp4`;
+  const clipPath = path.join(process.env.SHIBASS_OUTPUT_DIR, clipName);
+  fs.writeFileSync(clipPath, Buffer.from('mp4-bytes'));
+
+  await withEnv(
+    {
+      CLOUDFLARE_TUNNEL_TOKEN: 'dummy-token',
+      CLOUDFLARED_PATH: 'nonexistent-cloudflared-bin-xyz',
+    },
+    async () => {
+      await assert.rejects(
+        () => tunnel.createTemporaryPublicUrl(clipName),
+        /ENOENT/,
+      );
+    },
+  );
+
+  // Port must be free again — previously cloudflared failure left :17890 bound
+  // with no close handle, so every later publish hit EADDRINUSE.
+  const rebound = await new Promise((resolve, reject) => {
+    const probe = http.createServer();
+    probe.once('error', reject);
+    probe.listen(tunnel.DEFAULT_PORT, '127.0.0.1', () => {
+      probe.close((err) => (err ? reject(err) : resolve(true)));
+    });
+  });
+  assert.equal(rebound, true);
+});
+
 test.after(() => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });

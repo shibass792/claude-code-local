@@ -212,25 +212,32 @@ async function createTemporaryPublicUrl(relativeVideoPath) {
   const resolvedPath = resolveTrustedRelativeVideoPath(relativeVideoPath);
   const fileName = path.basename(resolvedPath);
   const local = await startStaticServer(resolvedPath);
-  const tunnel = await startCloudflared(local.localUrl);
+  try {
+    const tunnel = await startCloudflared(local.localUrl);
 
-  if (tunnel?.publicUrl) {
+    if (tunnel?.publicUrl) {
+      return {
+        url: `${tunnel.publicUrl}/${encodeURIComponent(fileName)}`,
+        mode: 'cloudflared',
+        close: async () => {
+          await tunnel.close();
+          await local.close();
+        },
+      };
+    }
+
+    // Meta requires HTTPS; without cloudflared we still return local URL for dev/testing.
     return {
-      url: `${tunnel.publicUrl}/${encodeURIComponent(fileName)}`,
-      mode: 'cloudflared',
-      close: async () => {
-        await tunnel.close();
-        await local.close();
-      },
+      url: local.localUrl,
+      mode: 'local-only',
+      close: local.close,
     };
+  } catch (err) {
+    // cloudflared spawn/timeout/exit used to leave :17890 bound with no close handle,
+    // so every later publish failed with EADDRINUSE until process restart.
+    await local.close().catch(() => {});
+    throw err;
   }
-
-  // Meta requires HTTPS; without cloudflared we still return local URL for dev/testing.
-  return {
-    url: local.localUrl,
-    mode: 'local-only',
-    close: local.close,
-  };
 }
 
 module.exports = {
