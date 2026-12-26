@@ -93,6 +93,40 @@ async function publishInstagramReel(campaign, mediaUrl, cfg, { request = request
   };
 }
 
+const FB_VIDEO_FAILED = new Set(['error', 'expired', 'upload_failed']);
+
+function facebookVideoStatus(body) {
+  if (!body || typeof body !== 'object') return null;
+  if (body.status && typeof body.status === 'object') {
+    return body.status.video_status ?? null;
+  }
+  return body.video_status ?? null;
+}
+
+async function waitForFacebookVideo(videoId, accessToken, { request = requestJson, graphBase = DEFAULT_GRAPH, maxAttempts = 20 } = {}) {
+  for (let i = 0; i < maxAttempts; i += 1) {
+    const res = await request('GET', `${graphBase}/${videoId}`, {
+      query: { fields: 'status', access_token: accessToken },
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: res.body?.error?.message || `FB video poll failed (${res.status})`,
+        raw: res.body,
+      };
+    }
+    const status = facebookVideoStatus(res.body);
+    if (status === 'ready') {
+      return { ok: true, status, raw: res.body };
+    }
+    if (FB_VIDEO_FAILED.has(status)) {
+      return { ok: false, error: `Facebook video ${status}`, raw: res.body };
+    }
+    await sleep(1500);
+  }
+  return { ok: false, error: 'Facebook video timed out waiting for ready' };
+}
+
 async function publishFacebookVideo(campaign, mediaUrl, cfg, { request = requestJson, graphBase = DEFAULT_GRAPH } = {}) {
   const pageId = cfg.pageId;
   const accessToken = cfg.accessToken;
@@ -116,6 +150,19 @@ async function publishFacebookVideo(campaign, mediaUrl, cfg, { request = request
       raw: res.body,
     };
   }
+
+  // file_url create returns an id before encoding finishes — do not claim ok
+  // until status.video_status is ready (else desktop may treat as published).
+  const ready = await waitForFacebookVideo(res.body.id, accessToken, { request, graphBase });
+  if (!ready.ok) {
+    return {
+      ok: false,
+      error: ready.error,
+      raw: ready.raw,
+      mediaId: res.body.id,
+    };
+  }
+
   return {
     ok: true,
     platform: 'facebook',
@@ -127,7 +174,9 @@ async function publishFacebookVideo(campaign, mediaUrl, cfg, { request = request
 module.exports = {
   DEFAULT_GRAPH,
   buildCaption,
+  facebookVideoStatus,
   waitForIgContainer,
+  waitForFacebookVideo,
   publishInstagramReel,
   publishFacebookVideo,
 };

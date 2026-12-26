@@ -13,7 +13,12 @@ const {
   STAGING_DIR,
 } = require('../publish-server/lib/media');
 const { requestJson } = require('../publish-server/lib/http-json');
-const { buildCaption, publishInstagramReel } = require('../publish-server/lib/meta-publish');
+const {
+  buildCaption,
+  publishInstagramReel,
+  publishFacebookVideo,
+  waitForFacebookVideo,
+} = require('../publish-server/lib/meta-publish');
 const { buildTitle, publishTikTokPullFromUrl } = require('../publish-server/lib/tiktok-publish');
 const { runLivePublish } = require('../publish-server/lib/live-publish');
 const publishServer = require('../publish-server/server');
@@ -98,6 +103,37 @@ describe('meta + tiktok helpers', () => {
     );
     assert.equal(res.ok, true);
     assert.equal(res.publishId, 'p_abc');
+  });
+
+  it('Facebook waits for video_status ready and fails on error (no false ok)', async () => {
+    const fail = await waitForFacebookVideo('vid_err', 'tok', {
+      request: async () => ({
+        ok: true,
+        status: 200,
+        body: { status: { video_status: 'error' } },
+      }),
+    });
+    assert.equal(fail.ok, false);
+    assert.match(fail.error, /Facebook video error/);
+
+    let step = 0;
+    const res = await publishFacebookVideo(
+      { captionEn: 'fb' },
+      'https://cdn.example/a.mp4',
+      { accessToken: 'tok', pageId: 'page1' },
+      {
+        request: async (method, url) => {
+          step += 1;
+          if (method === 'POST' && url.includes('/videos')) {
+            return { ok: true, status: 200, body: { id: 'vid_1' } };
+          }
+          return { ok: true, status: 200, body: { status: { video_status: 'ready' } } };
+        },
+      }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(res.mediaId, 'vid_1');
+    assert.ok(step >= 2);
   });
 });
 
