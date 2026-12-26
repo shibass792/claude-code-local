@@ -158,3 +158,37 @@ test('formatFacebookPermalink avoids duplicating https://www.facebook.com', () =
   );
   assert.equal(meta.formatFacebookPermalink(null), null);
 });
+
+test('facebookVideoStatus reads nested Graph status.video_status', () => {
+  assert.equal(meta.facebookVideoStatus({ status: { video_status: 'ready' } }), 'ready');
+  assert.equal(meta.facebookVideoStatus({ status: { video_status: 'error' } }), 'error');
+  assert.equal(meta.facebookVideoStatus({ status: { video_status: 'processing' } }), 'processing');
+  assert.equal(meta.facebookVideoStatus({ video_status: 'ready' }), 'ready');
+  assert.equal(meta.facebookVideoStatus(null), null);
+  assert.equal(meta.facebookVideoStatus({}), null);
+});
+
+test('waitForFacebookVideo fails on terminal Graph video_status (no false success)', async () => {
+  const axios = require('axios');
+  const originalGet = axios.get;
+  axios.get = async () => ({ data: { status: { video_status: 'error' } } });
+  try {
+    await assert.rejects(
+      () => meta.waitForFacebookVideo('vid_1', 'token'),
+      /Facebook video error/,
+    );
+  } finally {
+    axios.get = originalGet;
+  }
+});
+
+test('waitForFacebookVideo resolves when video_status becomes ready', async () => {
+  const axios = require('axios');
+  const originalGet = axios.get;
+  axios.get = async () => ({ data: { status: { video_status: 'ready' } } });
+  try {
+    assert.equal(await meta.waitForFacebookVideo('vid_2', 'token'), true);
+  } finally {
+    axios.get = originalGet;
+  }
+});

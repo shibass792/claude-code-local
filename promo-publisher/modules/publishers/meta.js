@@ -3,10 +3,15 @@
 /**
  * Meta Graph API publisher (Instagram Reels + Facebook Page video).
  *
- * Two correctness notes over the previous version:
+ * Correctness notes:
  *  - Instagram media containers are asynchronous. Publishing straight after
  *    /media returns "Media ID is not available" for any real video, so we poll
  *    the container's status_code until FINISHED.
+ *  - Facebook Page `POST /{page-id}/videos` with file_url also returns an id
+ *    before encoding finishes. We poll status.video_status until ready (or a
+ *    terminal failure) so success:true is not reported while the Page still
+ *    has no playable video — which previously caused rejectCampaign to drop
+ *    the queue item.
  *  - Real permalinks are fetched from the API instead of being fabricated.
  */
 
@@ -55,6 +60,21 @@ function describeGraphError(error) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const FB_VIDEO_FAILED = new Set(['error', 'expired', 'upload_failed']);
+
+/**
+ * Normalize Graph video status payloads to a single video_status string.
+ */
+function facebookVideoStatus(data) {
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+  if (data.status && typeof data.status === 'object') {
+    return data.status.video_status ?? null;
+  }
+  return data.video_status ?? null;
+}
+
 /**
  * Wait for an IG container to finish transcoding.
  */
@@ -79,6 +99,40 @@ async function waitForContainer(creationId, accessToken, { onProgress } = {}) {
     if (Date.now() - startedAt > CONTAINER_POLL_TIMEOUT_MS) {
       throw new Error(
         `Instagram container still ${status} after ${Math.round(
+          CONTAINER_POLL_TIMEOUT_MS / 1000,
+        )}s`,
+      );
+    }
+
+    await sleep(CONTAINER_POLL_INTERVAL_MS);
+  }
+}
+
+/**
+ * Wait for a Facebook Page video to finish encoding after file_url create.
+ * POST /{page-id}/videos returns an id immediately; success must wait for ready.
+ */
+async function waitForFacebookVideo(videoId, accessToken, { onProgress } = {}) {
+  const startedAt = Date.now();
+
+  for (;;) {
+    const { data } = await axios.get(`${GRAPH_BASE}/${videoId}`, {
+      params: { fields: 'status', access_token: accessToken },
+      timeout: GRAPH_REQUEST_TIMEOUT_MS,
+    });
+
+    const status = facebookVideoStatus(data);
+    onProgress?.({ status, elapsedMs: Date.now() - startedAt });
+
+    if (status === 'ready') {
+      return true;
+    }
+    if (FB_VIDEO_FAILED.has(status)) {
+      throw new Error(`Facebook video ${status}`);
+    }
+    if (Date.now() - startedAt > CONTAINER_POLL_TIMEOUT_MS) {
+      throw new Error(
+        `Facebook video still ${status ?? 'unknown'} after ${Math.round(
           CONTAINER_POLL_TIMEOUT_MS / 1000,
         )}s`,
       );
@@ -220,6 +274,13 @@ async function publishFacebookVideo({ videoUrl, caption, onProgress }) {
     });
 
     const videoId = res.data.id;
+    if (!videoId) {
+      throw new Error('Graph API did not return a Facebook video id');
+    }
+
+    onProgress?.({ stage: 'processing', videoId });
+    await waitForFacebookVideo(videoId, cfg.accessToken, { onProgress });
+
     const permalink = await fetchPermalink(videoId, cfg.accessToken, 'permalink_url');
 
     return {
@@ -245,7 +306,9 @@ module.exports = {
   isConfigured,
   describeGraphError,
   formatFacebookPermalink,
+  facebookVideoStatus,
   waitForContainer,
+  waitForFacebookVideo,
   fetchPermalink,
   verifyCredentials,
   publishInstagramReel,
