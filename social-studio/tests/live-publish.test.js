@@ -14,7 +14,11 @@ const {
 } = require('../publish-server/lib/media');
 const { requestJson } = require('../publish-server/lib/http-json');
 const { buildCaption, publishInstagramReel } = require('../publish-server/lib/meta-publish');
-const { buildTitle, publishTikTokPullFromUrl } = require('../publish-server/lib/tiktok-publish');
+const {
+  buildTitle,
+  publishTikTokPullFromUrl,
+  waitForTikTokPublish,
+} = require('../publish-server/lib/tiktok-publish');
 const { runLivePublish } = require('../publish-server/lib/live-publish');
 const publishServer = require('../publish-server/server');
 const { forwardApprovedCampaign } = require('../modules/publish-client');
@@ -84,12 +88,26 @@ describe('meta + tiktok helpers', () => {
     assert.ok(step >= 3);
   });
 
-  it('publishes TikTok inbox pull-from-url via mock', async () => {
-    const request = async () => ({
-      ok: true,
-      status: 200,
-      body: { data: { publish_id: 'p_abc' } },
-    });
+  it('publishes TikTok inbox pull-from-url via mock after status poll', async () => {
+    const calls = [];
+    const request = async (method, url, opts = {}) => {
+      calls.push({ method, url, body: opts.body });
+      if (url.includes('/inbox/video/init/')) {
+        return {
+          ok: true,
+          status: 200,
+          body: { error: { code: 'ok' }, data: { publish_id: 'p_abc' } },
+        };
+      }
+      if (url.includes('/status/fetch/')) {
+        return {
+          ok: true,
+          status: 200,
+          body: { error: { code: 'ok' }, data: { status: 'SEND_TO_USER_INBOX' } },
+        };
+      }
+      return { ok: false, status: 500, body: {} };
+    };
     const res = await publishTikTokPullFromUrl(
       { captionEn: 'hi' },
       'https://cdn.example/a.mp4',
@@ -98,6 +116,53 @@ describe('meta + tiktok helpers', () => {
     );
     assert.equal(res.ok, true);
     assert.equal(res.publishId, 'p_abc');
+    assert.equal(res.status, 'SEND_TO_USER_INBOX');
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].url, /status\/fetch/);
+    assert.equal(calls[1].body.publish_id, 'p_abc');
+  });
+
+  it('TikTok does not claim ok when status fetch reports FAILED', async () => {
+    const fail = await waitForTikTokPublish('p_fail', 'tok', {
+      request: async () => ({
+        ok: true,
+        status: 200,
+        body: {
+          error: { code: 'ok' },
+          data: { status: 'FAILED', fail_reason: 'video_pull_failed' },
+        },
+      }),
+    });
+    assert.equal(fail.ok, false);
+    assert.match(fail.error, /video_pull_failed/);
+
+    const res = await publishTikTokPullFromUrl(
+      { captionEn: 'hi' },
+      'https://cdn.example/a.mp4',
+      { accessToken: 'tt' },
+      {
+        request: async (method, url) => {
+          if (url.includes('/inbox/video/init/')) {
+            return {
+              ok: true,
+              status: 200,
+              body: { error: { code: 'ok' }, data: { publish_id: 'p_bad' } },
+            };
+          }
+          return {
+            ok: true,
+            status: 200,
+            body: {
+              error: { code: 'ok' },
+              data: { status: 'FAILED', fail_reason: 'file_format_check_failed' },
+            },
+          };
+        },
+      }
+    );
+    assert.equal(res.ok, false);
+    assert.equal(res.publishId, 'p_bad');
+    assert.match(res.error, /file_format_check_failed/);
   });
 });
 
