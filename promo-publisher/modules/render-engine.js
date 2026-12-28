@@ -8,17 +8,27 @@ const { resolveSafePath } = require('./media-library');
 const { isSafeSpawnArg } = require('./safe-path');
 
 function whichBinary(name) {
+  if (name !== 'ffmpeg' && name !== 'ffprobe') {
+    return null;
+  }
+  const known = [
+    `/usr/bin/${name}`,
+    `/usr/local/bin/${name}`,
+    `/opt/homebrew/bin/${name}`,
+    `C:\\ffmpeg\\bin\\${name}.exe`,
+    `C:\\Program Files\\ffmpeg\\bin\\${name}.exe`,
+  ];
   const fromEnv = process.env[`${name.toUpperCase()}_PATH`];
-  if (fromEnv && path.isAbsolute(fromEnv) && isSafeSpawnArg(fromEnv) && fs.existsSync(fromEnv)) {
+  if (fromEnv && known.includes(fromEnv) && fs.existsSync(fromEnv)) {
     return fromEnv;
   }
-  return name;
+  return known.find((bin) => fs.existsSync(bin)) || null;
 }
 
 function runCommand(bin, args, { timeoutMs = 5 * 60 * 1000 } = {}) {
   return new Promise((resolve) => {
     const argv = Array.isArray(args) ? args.map(String) : [];
-    if (!isSafeSpawnArg(bin) || argv.some((arg) => arg.includes('\0'))) {
+    if (!bin || !path.isAbsolute(bin) || !isSafeSpawnArg(bin) || argv.some((arg) => arg.includes('\0'))) {
       resolve({ ok: false, code: null, stdout: '', stderr: 'invalid spawn arguments' });
       return;
     }
@@ -57,6 +67,14 @@ function runCommand(bin, args, { timeoutMs = 5 * 60 * 1000 } = {}) {
 
 async function probeFfmpeg() {
   const ffmpeg = whichBinary('ffmpeg');
+  if (!ffmpeg) {
+    return {
+      ok: false,
+      binary: null,
+      version: '',
+      error: 'ffmpeg not at a known absolute path',
+    };
+  }
   const result = await runCommand(ffmpeg, ['-version'], { timeoutMs: 10000 });
   const firstLine = (result.stdout || result.stderr || '').split(/\r?\n/)[0] || '';
   return {

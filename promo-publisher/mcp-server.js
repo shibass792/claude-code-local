@@ -136,13 +136,16 @@ function start() {
       const line = buf.slice(0, idx).trim();
       buf = buf.slice(idx + 1);
       if (!line) continue;
+      let parsed;
       try {
-        void handle(JSON.parse(line)).catch((err) => {
-          send({ jsonrpc: '2.0', error: { code: -32603, message: String(err.message || err) } });
-        });
+        parsed = JSON.parse(line);
       } catch (err) {
         send({ jsonrpc: '2.0', error: { code: -32700, message: String(err.message || err) } });
+        continue;
       }
+      handle(parsed).catch((err) => {
+        send({ jsonrpc: '2.0', error: { code: -32603, message: String(err.message || err) } });
+      });
     }
   });
 }

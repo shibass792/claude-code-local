@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { ROOT } = require('./store');
-const { sanitizeUnderRoots, isUnderRoot } = require('./safe-path');
+const { sanitizeUnderRoots } = require('./safe-path');
 
 const SKIP_DIRS = new Set([
   'node_modules',
@@ -29,20 +29,14 @@ const PS1_EXT = new Set(['.ps1']);
 const PHP_EXT = new Set(['.php']);
 
 function workspaceRoot() {
-  if (process.env.SHIBASS_ROOT && fs.existsSync(process.env.SHIBASS_ROOT)) {
-    return process.env.SHIBASS_ROOT;
-  }
-  const parent = path.join(ROOT, '..');
-  if (fs.existsSync(path.join(parent, 'promo-publisher'))) {
-    return parent;
-  }
-  return ROOT;
+  return path.resolve(ROOT, '..');
 }
 
-function which(cmd) {
-  const probe = process.platform === 'win32' ? 'where' : 'which';
-  const r = spawnSync(probe, [cmd], { encoding: 'utf8' });
-  return r.status === 0;
+function pythonBin() {
+  const candidates = process.platform === 'win32'
+    ? ['C:\\Python312\\python.exe', 'C:\\Python311\\python.exe', 'C:\\Python310\\python.exe']
+    : ['/usr/bin/python3', '/usr/local/bin/python3', '/opt/homebrew/bin/python3', '/usr/bin/python'];
+  return candidates.find((bin) => fs.existsSync(bin)) || null;
 }
 
 function walkFiles(dir, acc, limits, allowedRoots) {
@@ -50,7 +44,14 @@ function walkFiles(dir, acc, limits, allowedRoots) {
     return;
   }
   const resolved = path.resolve(dir);
-  if (!allowedRoots.some((root) => isUnderRoot(resolved, root))) {
+  const workspace = path.resolve(allowedRoots[0] || ROOT);
+  const pub = path.resolve(allowedRoots[1] || ROOT);
+  if (
+    resolved !== workspace
+    && !resolved.startsWith(workspace + path.sep)
+    && resolved !== pub
+    && !resolved.startsWith(pub + path.sep)
+  ) {
     return;
   }
   let entries;
@@ -101,11 +102,10 @@ function runNodeCheck(files) {
 }
 
 function runPyCompile(files) {
-  const py = process.platform === 'win32' ? 'python' : 'python3';
-  if (!which(py) && !which('python')) {
-    return { skipped: true, reason: `${py} not on PATH`, errors: [] };
+  const bin = pythonBin();
+  if (!bin) {
+    return { skipped: true, reason: 'python3 not at a known absolute path', errors: [] };
   }
-  const bin = which(py) ? py : 'python';
   const errors = [];
   for (const file of files) {
     const r = spawnSync(bin, ['-m', 'py_compile', file], {
@@ -122,11 +122,16 @@ function runPyCompile(files) {
   return { skipped: false, errors };
 }
 
-function optionalTool(name, args) {
-  if (!which(name)) {
+function optionalTool(name) {
+  const known = {
+    phpstan: ['/usr/bin/phpstan', '/usr/local/bin/phpstan'],
+    psalm: ['/usr/bin/psalm', '/usr/local/bin/psalm'],
+  };
+  const bin = (known[name] || []).find((p) => fs.existsSync(p));
+  if (!bin) {
     return { installed: false, name };
   }
-  const r = spawnSync(name, args, { encoding: 'utf8', timeout: 20000 });
+  const r = spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 20000 });
   return {
     installed: true,
     name,
@@ -154,8 +159,8 @@ function scanQuality(options = {}) {
   const jsErrors = runNodeCheck(jsSample);
   const py = runPyCompile(pySample);
 
-  const phpstan = optionalTool('phpstan', ['--version']);
-  const psalm = optionalTool('psalm', ['--version']);
+  const phpstan = optionalTool('phpstan');
+  const psalm = optionalTool('psalm');
   const eslintBin = path.join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'eslint.cmd' : 'eslint');
   let eslint = { installed: false, name: 'eslint' };
   if (fs.existsSync(eslintBin)) {
@@ -191,7 +196,9 @@ function scanQuality(options = {}) {
       python: py.skipped ? py.reason : null,
       phpstan: phpstan.installed ? null : 'phpstan not on PATH — not claimed',
       psalm: psalm.installed ? null : 'psalm not on PATH — not claimed',
-      pyright: which('pyright') ? null : 'pyright not on PATH — not claimed',
+      pyright: ['/usr/bin/pyright', '/usr/local/bin/pyright'].some((p) => fs.existsSync(p))
+        ? null
+        : 'pyright not at a known absolute path — not claimed',
       eslint: eslint.installed ? null : 'eslint not installed in promo-publisher',
     },
     tools: { phpstan, psalm, eslint },

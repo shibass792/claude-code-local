@@ -2,8 +2,8 @@ const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { resolveSafePath } = require('./media-library');
-const { assertLoopbackHttpUrl, isSafeSpawnArg, statIfFile } = require('./safe-path');
+const { ROOT } = require('./store');
+const { statIfFile } = require('./safe-path');
 
 const DEFAULT_PORT = 17890;
 
@@ -37,22 +37,37 @@ function waitForHealth(url, timeoutMs = 15000) {
 }
 
 function resolveCloudflaredBin() {
-  const fromEnv = process.env.CLOUDFLARED_PATH;
-  if (fromEnv && path.isAbsolute(fromEnv) && isSafeSpawnArg(fromEnv) && statIfFile(fromEnv)) {
-    return fromEnv;
-  }
   const candidates = process.platform === 'win32'
     ? [
       'C:\\Program Files\\cloudflared\\cloudflared.exe',
       'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
     ]
     : ['/usr/local/bin/cloudflared', '/opt/homebrew/bin/cloudflared', '/usr/bin/cloudflared'];
+  const fromEnv = process.env.CLOUDFLARED_PATH;
+  if (fromEnv && candidates.includes(fromEnv) && statIfFile(fromEnv)) {
+    return fromEnv;
+  }
   return candidates.find((bin) => statIfFile(bin)) || null;
 }
 
+function closeHttpServer(server) {
+  return new Promise((closeResolve) => {
+    server.close(() => closeResolve());
+  });
+}
+
+function extractTryCloudflareUrl(blob) {
+  const match = String(blob || '').match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
+  return match ? match[0] : null;
+}
+
 function startStaticServer(filePath, port = DEFAULT_PORT) {
-  const resolved = resolveSafePath(filePath);
-  if (!resolved) {
+  if (!filePath || typeof filePath !== 'string' || filePath.includes('\0')) {
+    throw new Error('Media file not found or path not allowed');
+  }
+  const resolved = path.resolve(path.normalize(filePath));
+  const pubRoot = path.resolve(ROOT);
+  if (resolved !== pubRoot && !resolved.startsWith(pubRoot + path.sep)) {
     throw new Error('Media file not found or path not allowed');
   }
 
@@ -63,7 +78,11 @@ function startStaticServer(filePath, port = DEFAULT_PORT) {
       res.end('Not found');
       return;
     }
-
+    if (resolved !== pubRoot && !resolved.startsWith(pubRoot + path.sep)) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
     const stream = fs.createReadStream(resolved);
     res.writeHead(200, { 'Content-Type': 'video/mp4' });
     stream.pipe(res);
@@ -74,10 +93,7 @@ function startStaticServer(filePath, port = DEFAULT_PORT) {
     server.listen(port, '127.0.0.1', () => {
       resolve({
         localUrl: `http://127.0.0.1:${port}/${fileName}`,
-        close: () =>
-          new Promise((closeResolve) => {
-            server.close(() => closeResolve());
-          }),
+        close: () => closeHttpServer(server),
       });
     });
   });
@@ -90,8 +106,18 @@ async function startCloudflared(localUrl) {
   }
 
   const bin = resolveCloudflaredBin();
-  const safeUrl = assertLoopbackHttpUrl(localUrl);
-  if (!bin || !safeUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(localUrl || ''));
+  } catch {
+    return null;
+  }
+  const host = parsed.hostname;
+  if (parsed.protocol !== 'http:' || (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1')) {
+    return null;
+  }
+  const safeUrl = parsed.toString();
+  if (!bin || !path.isAbsolute(bin)) {
     return null;
   }
 
@@ -117,12 +143,11 @@ async function startCloudflared(localUrl) {
     }, 20000);
 
     const tryResolve = () => {
-      const blob = `${stdout}\n${stderr}`;
-      const match = blob.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/i);
-      if (match) {
+      const publicUrl = extractTryCloudflareUrl(`${stdout}\n${stderr}`);
+      if (publicUrl) {
         clearTimeout(timer);
         resolve({
-          publicUrl: match[0],
+          publicUrl,
           close: () => {
             child.kill();
             return Promise.resolve();

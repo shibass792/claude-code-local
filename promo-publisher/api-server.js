@@ -12,7 +12,6 @@ require('dotenv').config({ path: require('path').join(__dirname, 'config/.env') 
 
 const http = require('http');
 const fs = require('fs');
-const { sanitizeUnderRoots, statIfFile } = require('./modules/safe-path');
 const path = require('path');
 const { URL } = require('url');
 
@@ -102,12 +101,18 @@ function contentTypeFor(filePath) {
 function serveStatic(req, res, urlPath) {
   const rel = urlPath === '/' ? '/studio.html' : urlPath;
   const webRoot = path.resolve(__dirname, 'web');
-  const filePath = sanitizeUnderRoots(path.join(webRoot, rel.replace(/^\//, '')), [webRoot]);
-  if (!filePath) {
+  const filePath = path.resolve(webRoot, String(rel).replace(/^[/\\]+/, ''));
+  if (filePath !== webRoot && !filePath.startsWith(webRoot + path.sep)) {
     sendJson(res, 403, { error: 'forbidden' });
     return true;
   }
-  if (!statIfFile(filePath)) {
+  let st;
+  try {
+    st = fs.statSync(filePath);
+  } catch {
+    return false;
+  }
+  if (!st.isFile()) {
     return false;
   }
   const data = fs.readFileSync(filePath);

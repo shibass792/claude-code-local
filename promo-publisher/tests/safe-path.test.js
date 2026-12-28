@@ -25,6 +25,10 @@ describe('safe-path', () => {
       roots.some((p) => /^[A-Za-z]:\\?$/.test(String(p)) || String(p) === 'H:\\' || String(p) === 'H:'),
       false,
     );
+    const home = process.env.HOME || process.env.USERPROFILE;
+    if (home) {
+      assert.equal(roots.includes(home), false);
+    }
   });
 
   it('rejects path traversal outside allowed roots', () => {

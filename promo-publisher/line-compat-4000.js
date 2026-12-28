@@ -53,6 +53,37 @@ function readBody(req) {
   });
 }
 
+function streamMedia(res, url) {
+  const byId = url.searchParams.get('id');
+  const byPath = url.searchParams.get('path');
+  let absolute = null;
+  if (byId) {
+    absolute = mediaLibrary.resolveMediaById(byId)?.path || null;
+  } else if (byPath) {
+    absolute = mediaLibrary.resolveSafePath(byPath);
+  }
+  if (!absolute) {
+    send(res, 404, { error: 'media not found or path not allowed' });
+    return;
+  }
+  const ext = path.extname(absolute).toLowerCase();
+  const types = {
+    '.wav': 'audio/wav',
+    '.mp3': 'audio/mpeg',
+    '.flac': 'audio/flac',
+    '.ogg': 'audio/ogg',
+    '.m4a': 'audio/mp4',
+    '.mp4': 'video/mp4',
+  };
+  const streamed = mediaLibrary.pipeSafeFile(res, absolute, {
+    'Content-Type': types[ext] || 'application/octet-stream',
+    'Access-Control-Allow-Origin': '*',
+  });
+  if (!streamed) {
+    send(res, 404, { error: 'media not found or path not allowed' });
+  }
+}
+
 async function attachLibraryRoutes(req, res) {
   const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
   if (req.method === 'OPTIONS') {
@@ -108,34 +139,7 @@ async function attachLibraryRoutes(req, res) {
     return;
   }
   if (url.pathname === '/api/media/stream' && req.method === 'GET') {
-    const byId = url.searchParams.get('id');
-    const byPath = url.searchParams.get('path');
-    let absolute = null;
-    if (byId) {
-      absolute = mediaLibrary.resolveMediaById(byId)?.path || null;
-    } else if (byPath) {
-      absolute = mediaLibrary.resolveSafePath(byPath);
-    }
-    if (!absolute) {
-      send(res, 404, { error: 'media not found or path not allowed' });
-      return;
-    }
-    const ext = path.extname(absolute).toLowerCase();
-    const types = {
-      '.wav': 'audio/wav',
-      '.mp3': 'audio/mpeg',
-      '.flac': 'audio/flac',
-      '.ogg': 'audio/ogg',
-      '.m4a': 'audio/mp4',
-      '.mp4': 'video/mp4',
-    };
-    const streamed = mediaLibrary.pipeSafeFile(res, absolute, {
-      'Content-Type': types[ext] || 'application/octet-stream',
-      'Access-Control-Allow-Origin': '*',
-    });
-    if (!streamed) {
-      send(res, 404, { error: 'media not found or path not allowed' });
-    }
+    streamMedia(res, url);
     return;
   }
   send(res, 404, { error: 'not_found', hint: 'Use Studio API on :4051' });

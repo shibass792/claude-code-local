@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { OUTPUT_DIR, ensureDir, readJson, writeJson, ROOT } = require('./store');
 const { sanitizeUnderRoots, statIfFile, statIfDir } = require('./safe-path');
@@ -202,13 +203,14 @@ function getLibrary({ kind, limit = 300, q = '' } = {}) {
 function resolveMediaById(id) {
   const index = loadIndex();
   const item = (index.items || []).find((entry) => entry.id === id);
-  if (!item) {
+  if (!item || !item.path) {
     return null;
   }
-  if (!fs.existsSync(item.path)) {
+  const safe = resolveSafePath(item.path);
+  if (!safe) {
     return null;
   }
-  return item;
+  return { ...item, path: safe };
 }
 
 function extraAllowedRoots() {
@@ -216,7 +218,6 @@ function extraAllowedRoots() {
     ? path.join(process.env.SHIBASS_ROOT, '10_OUTPUTS', 'MIDI_EXPORT')
     : null;
   return [
-    process.env.SHIBASS_ROOT,
     path.join(ROOT, '..'),
     midiExport,
     'H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT',
@@ -254,9 +255,42 @@ function resolveSafeLocation(candidate) {
 }
 
 function pipeSafeFile(res, candidate, headers = {}) {
-  const safe = resolveSafePath(candidate);
-  const st = safe ? statIfFile(safe) : null;
-  if (!safe || !st) {
+  if (!candidate || typeof candidate !== 'string' || candidate.includes('\0')) {
+    return false;
+  }
+  const safe = path.resolve(path.normalize(candidate));
+  const pubRoot = path.resolve(ROOT);
+  const repoRoot = path.resolve(ROOT, '..');
+  const outRoot = path.resolve(OUTPUT_DIR);
+  const fixRoot = path.resolve(ROOT, 'fixtures');
+  const winMidi = 'H:\\shibass-ai\\10_OUTPUTS';
+  const winCubase = 'H:\\ShiBass_Cubase_Projects';
+  const home = os.homedir();
+  const homeMusic = path.resolve(home, 'Music');
+  const homeDesktop = path.resolve(home, 'Desktop');
+  const homeDownloads = path.resolve(home, 'Downloads');
+  const homeDocs = path.resolve(home, 'Documents');
+  const sep = path.sep;
+  const allowed = safe === pubRoot || safe.startsWith(pubRoot + sep)
+    || safe === repoRoot || safe.startsWith(repoRoot + sep)
+    || safe === outRoot || safe.startsWith(outRoot + sep)
+    || safe === fixRoot || safe.startsWith(fixRoot + sep)
+    || safe === winMidi || safe.startsWith(winMidi + sep)
+    || safe === winCubase || safe.startsWith(winCubase + sep)
+    || safe === homeMusic || safe.startsWith(homeMusic + sep)
+    || safe === homeDesktop || safe.startsWith(homeDesktop + sep)
+    || safe === homeDownloads || safe.startsWith(homeDownloads + sep)
+    || safe === homeDocs || safe.startsWith(homeDocs + sep);
+  if (!allowed) {
+    return false;
+  }
+  let st;
+  try {
+    st = fs.statSync(safe);
+  } catch {
+    return false;
+  }
+  if (!st.isFile()) {
     return false;
   }
   res.writeHead(200, {

@@ -10,7 +10,7 @@ const renderEngine = require('./modules/render-engine');
 const hookGenerator = require('./modules/hook-generator');
 const engines = require('./modules/engines');
 const { createCampaignFromRender } = require('./modules/campaign-factory');
-const { OUTPUT_DIR } = require('./modules/store');
+const { OUTPUT_DIR, ROOT } = require('./modules/store');
 const { generatePsyPack } = require('./modules/psy-pack');
 const { buildProducerPack } = require('./modules/producer-pack');
 const { buildEpk } = require('./modules/epk');
@@ -22,7 +22,6 @@ const transcriber = require('./modules/transcriber');
 const { scanQuality } = require('./modules/quality-scan');
 const { toFileUrl } = require('./modules/file-url');
 const { getDemucsStatus, runDemucs, processWatchDir } = require('./modules/demucs-stage');
-const { assertBrowserUrl } = require('./modules/safe-path');
 
 function configureElectronStorage() {
   const userDataPath = path.join(__dirname, '.electron-user-data');
@@ -150,11 +149,16 @@ ipcMain.handle('approval:approve-and-publish', async (_event, campaignData) => {
 });
 
 ipcMain.handle('shell:open-external', async (_event, url) => {
-  const safe = assertBrowserUrl(url);
-  if (!safe) {
+  let parsed;
+  try {
+    parsed = new URL(String(url || ''));
+  } catch {
     return false;
   }
-  await shell.openExternal(safe);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return false;
+  }
+  await shell.openExternal(parsed.toString());
   return true;
 });
 
@@ -201,10 +205,21 @@ ipcMain.handle('demucs:status', async () => getDemucsStatus());
 ipcMain.handle('demucs:run', async (_event, options) => runDemucs(options || {}));
 ipcMain.handle('demucs:watch', async () => processWatchDir());
 ipcMain.handle('shell:open-path', async (_event, target) => {
-  const dest = target
-    ? mediaLibrary.resolveSafeLocation(target)
-    : mediaLibrary.resolveSafeLocation(OUTPUT_DIR) || OUTPUT_DIR;
-  if (!dest) {
+  const candidate = target || OUTPUT_DIR;
+  if (typeof candidate !== 'string' || candidate.includes('\0')) {
+    return false;
+  }
+  const dest = path.resolve(path.normalize(candidate));
+  const pubRoot = path.resolve(ROOT);
+  const outRoot = path.resolve(OUTPUT_DIR);
+  const repoRoot = path.resolve(ROOT, '..');
+  const sep = path.sep;
+  const allowed = dest === pubRoot || dest.startsWith(pubRoot + sep)
+    || dest === outRoot || dest.startsWith(outRoot + sep)
+    || dest === repoRoot || dest.startsWith(repoRoot + sep)
+    || dest.startsWith('H:\\shibass-ai\\')
+    || dest.startsWith('H:\\ShiBass_Cubase_Projects\\');
+  if (!allowed) {
     return false;
   }
   await shell.openPath(dest);

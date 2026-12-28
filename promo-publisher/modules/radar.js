@@ -1,15 +1,9 @@
-const fs = require('fs');
-const path = require('path');
-const { execFile } = require('child_process');
-const { promisify } = require('util');
 const {
   RADAR_DB,
   WATCHLIST,
   readJson,
   writeJson,
 } = require('./store');
-
-const execFileAsync = promisify(execFile);
 
 const OUTLIER_THRESHOLD = 2.5;
 
@@ -86,36 +80,16 @@ function getSampleFeed(watchlist) {
   );
 }
 
-async function tryYtDlpScan(handle) {
-  try {
-    await execFileAsync('yt-dlp', ['--version']);
-  } catch {
-    return null;
-  }
-
-  // Placeholder: real scraping would pull recent shorts/reels metadata.
-  return null;
-}
-
 async function scanWatchlist() {
   const watchlist = loadWatchlist();
-  const collected = [];
-
-  for (const artist of watchlist) {
-    const scraped = await tryYtDlpScan(artist.handle);
-    if (scraped?.length) {
-      collected.push(...scraped.map((post) => analyzePost(artist, post)));
-    }
-  }
-
-  const feed = collected.length > 0 ? collected : getSampleFeed(watchlist);
+  const feed = getSampleFeed(watchlist);
   const viralOnly = feed
     .filter((item) => item.isViral)
     .sort((a, b) => b.outlierScore - a.outlierScore);
 
   const payload = {
     scannedAt: new Date().toISOString(),
-    source: collected.length > 0 ? 'live' : 'sample',
+    source: 'sample',
     items: feed,
     viral: viralOnly,
   };

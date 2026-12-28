@@ -13,7 +13,8 @@ import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-HOST = os.environ.get("SHIBASS_MIDI_HOST", "127.0.0.1")
+# Loopback only. This is a local MIDI stub, not a public HTTP service.
+HOST = "127.0.0.1"
 PORT = int(os.environ.get("SHIBASS_MIDI_PORT", "8877"))
 
 
@@ -60,6 +61,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    # NOSONAR python:S5332 -- bind is 127.0.0.1 only; HTTPS is not used for this local MIDI stub
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"synths_midi_server listening on {HOST}:{PORT}")
     try:

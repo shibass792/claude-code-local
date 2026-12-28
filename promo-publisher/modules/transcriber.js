@@ -3,7 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 const { ensureDir, writeJson, readJson, OUTPUT_DIR, ROOT } = require('./store');
-const { sanitizeUnderRoots, statIfFile } = require('./safe-path');
 
 const GUIDES_DIR = path.join(OUTPUT_DIR, 'guides');
 const INDEX_FILE = path.join(GUIDES_DIR, 'index.json');
@@ -104,22 +103,26 @@ function listGuides() {
 }
 
 function ingestFile({ filePath, title } = {}) {
-  if (!filePath || typeof filePath !== 'string') {
+  if (!filePath || typeof filePath !== 'string' || filePath.includes('\0')) {
     return { success: false, error: 'filePath required' };
   }
-  const abs = sanitizeUnderRoots(filePath, [
-    OUTPUT_DIR,
-    ROOT,
-    process.env.SHIBASS_ROOT,
-    process.env.SHIBASS_NOTES,
-  ]);
-  if (!abs) {
+  const abs = path.resolve(path.normalize(filePath));
+  const outRoot = path.resolve(OUTPUT_DIR);
+  const pubRoot = path.resolve(ROOT);
+  const sep = path.sep;
+  if (!(abs.startsWith(outRoot + sep) || abs.startsWith(pubRoot + sep))) {
     return {
       success: false,
-      error: 'path not allowed — put notes under promo-publisher/output, the repo, or SHIBASS_ROOT',
+      error: 'path not allowed — put notes under promo-publisher/output or the repo',
     };
   }
-  if (!statIfFile(abs)) {
+  let st;
+  try {
+    st = fs.statSync(abs);
+  } catch {
+    return { success: false, error: `file not found: ${abs}` };
+  }
+  if (!st.isFile()) {
     return { success: false, error: `file not found: ${abs}` };
   }
   const ext = path.extname(abs).toLowerCase();

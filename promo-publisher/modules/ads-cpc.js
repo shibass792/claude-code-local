@@ -143,11 +143,23 @@ function evaluateCsv(csvText) {
 }
 
 function evaluateCsvFile(filePath) {
-  const abs = path.resolve(filePath);
-  if (!fs.existsSync(abs)) {
+  if (!filePath || typeof filePath !== 'string' || filePath.includes('\0')) {
+    return { success: false, error: 'invalid CSV path' };
+  }
+  const abs = path.resolve(path.normalize(filePath));
+  const pubRoot = path.resolve(ROOT);
+  const outRoot = path.resolve(OUTPUT_DIR);
+  const sep = path.sep;
+  if (!(abs.startsWith(pubRoot + sep) || abs.startsWith(outRoot + sep))) {
+    return { success: false, error: 'CSV path not allowed' };
+  }
+  let text;
+  try {
+    text = fs.readFileSync(abs, 'utf8');
+  } catch {
     return { success: false, error: `CSV not found: ${abs}` };
   }
-  return evaluateCsv(fs.readFileSync(abs, 'utf8'));
+  return evaluateCsv(text);
 }
 
 function getWave1() {

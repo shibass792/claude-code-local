@@ -12,48 +12,47 @@ function showToast(message) {
   setTimeout(() => toast.classList.add('hidden'), 3200);
 }
 
-function runTabLoad(loader) {
-  Promise.resolve()
-    .then(() => loader())
-    .catch((err) => showToast(String(err.message || err)));
+function catchShow(err) {
+  showToast(String(err && err.message ? err.message : err));
 }
 
-function switchTab(tabId) {
+async function switchTab(tabId) {
   document.querySelectorAll('.tab-content').forEach((el) => el.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach((el) => el.classList.remove('active'));
 
   document.getElementById(tabId).classList.add('active');
   document.querySelector(`[data-tab="${tabId}"]`)?.classList.add('active');
 
-  if (tabId === 'radar-tab') {
-    runTabLoad(loadRadarData);
-  }
-  if (tabId === 'approval-tab') {
-    runTabLoad(loadApprovalQueue);
-  }
-  if (tabId === 'history-tab') {
-    runTabLoad(loadHistory);
-  }
-  if (tabId === 'connections-tab') {
-    runTabLoad(loadConnections);
-  }
-  if (tabId === 'player-tab') {
-    runTabLoad(refreshPlayerLibrary);
-  }
-  if (tabId === 'create-tab') {
-    // keep log
-  }
-  if (tabId === 'sprint-tab') {
-    runTabLoad(loadSprint);
-  }
-  if (tabId === 'ladder-tab') {
-    runTabLoad(loadLadder);
-  }
-  if (tabId === 'ops-tab') {
-    runTabLoad(loadOps);
-  }
-  if (tabId === 'ads-tab') {
-    runTabLoad(loadWave1);
+  try {
+    if (tabId === 'radar-tab') {
+      await loadRadarData();
+    }
+    if (tabId === 'approval-tab') {
+      await loadApprovalQueue();
+    }
+    if (tabId === 'history-tab') {
+      await loadHistory();
+    }
+    if (tabId === 'connections-tab') {
+      await loadConnections();
+    }
+    if (tabId === 'player-tab') {
+      await refreshPlayerLibrary();
+    }
+    if (tabId === 'sprint-tab') {
+      await loadSprint();
+    }
+    if (tabId === 'ladder-tab') {
+      await loadLadder();
+    }
+    if (tabId === 'ops-tab') {
+      await loadOps();
+    }
+    if (tabId === 'ads-tab') {
+      await loadWave1();
+    }
+  } catch (err) {
+    catchShow(err);
   }
 }
 
@@ -159,7 +158,7 @@ async function useTemplate(templateId) {
     return;
   }
 
-  switchTab('approval-tab');
+  switchTab('approval-tab').catch(catchShow);
   document.getElementById('caption-en').value = template.hookText;
   showToast(`הוחלה תבנית: ${template.style}`);
 }
@@ -280,7 +279,7 @@ function setupPlayerWatchGate() {
 function setupNavigation() {
   document.querySelectorAll('.nav-btn').forEach((button) => {
     button.addEventListener('click', () => {
-      switchTab(button.getAttribute('data-tab'));
+      switchTab(button.getAttribute('data-tab')).catch(catchShow);
     });
   });
 }
@@ -482,8 +481,12 @@ function setupLiveApis() {
     }
   });
 
-  document.getElementById('btn-media-prev')?.addEventListener('click', () => playRelative(-1));
-  document.getElementById('btn-media-next')?.addEventListener('click', () => playRelative(1));
+  document.getElementById('btn-media-prev')?.addEventListener('click', () => {
+    playRelative(-1).catch(catchShow);
+  });
+  document.getElementById('btn-media-next')?.addEventListener('click', () => {
+    playRelative(1).catch(catchShow);
+  });
 
   document.getElementById('btn-media-seq')?.addEventListener('click', (e) => {
     playerState.sequential = !playerState.sequential;
@@ -506,7 +509,7 @@ function setupLiveApis() {
   });
   libraryAudio?.addEventListener('ended', () => {
     if (playerState.sequential) {
-      void playRelative(1);
+      playRelative(1).catch(catchShow);
     }
   });
 }
@@ -648,7 +651,9 @@ function setupSprintDesk() {
     const r = await window.api.buildEpk({});
     showToast(r.success ? `EPK → ${r.emailPath}` : r.error);
   });
-  document.getElementById('btn-ops-probe')?.addEventListener('click', () => loadOps());
+  document.getElementById('btn-ops-probe')?.addEventListener('click', () => {
+    loadOps().catch(catchShow);
+  });
   document.getElementById('btn-quality-scan')?.addEventListener('click', async () => {
     const pre = document.getElementById('quality-log') || document.getElementById('ops-log');
     if (pre) pre.textContent = 'סורק קבצים אמיתיים במחשב (node --check / py_compile)…';
@@ -711,5 +716,5 @@ window.addEventListener('DOMContentLoaded', () => {
   setupDropZone();
   setupLiveApis();
   setupSprintDesk();
-  runTabLoad(loadApprovalQueue);
+  loadApprovalQueue().catch(catchShow);
 });

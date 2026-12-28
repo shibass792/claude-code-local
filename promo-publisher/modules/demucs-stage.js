@@ -227,7 +227,24 @@ function runDemucs(options = {}) {
 
   const spawn = options.spawn || spawnSync;
   const timeout = Number(options.timeoutMs || 20 * 60 * 1000);
-  if (![status.venvPython, status.hook, audioPath].every(isSafeSpawnArg)) {
+  const resolvedAudio = path.resolve(audioPath);
+  const pubRoot = path.resolve(ROOT);
+  const shibass = path.resolve(status.root);
+  const winOut = 'H:\\shibass-ai\\10_OUTPUTS';
+  const sep = path.sep;
+  const pathOk = resolvedAudio.startsWith(pubRoot + sep)
+    || resolvedAudio.startsWith(shibass + sep)
+    || resolvedAudio.startsWith(winOut + sep);
+  const python = status.venvPython;
+  const hook = status.hook;
+  if (
+    !pathOk
+    || !isSafeSpawnArg(python)
+    || !isSafeSpawnArg(hook)
+    || !isSafeSpawnArg(resolvedAudio)
+    || !path.isAbsolute(python)
+    || !path.isAbsolute(hook)
+  ) {
     return {
       success: false,
       skipped: false,
@@ -236,7 +253,7 @@ function runDemucs(options = {}) {
       elapsedMs: Date.now() - started,
     };
   }
-  const proc = spawn(status.venvPython, [status.hook, audioPath], {
+  const proc = spawn(python, [hook, resolvedAudio], {
     encoding: 'utf8',
     timeout,
     shell: false,
@@ -252,7 +269,7 @@ function runDemucs(options = {}) {
     success: ok,
     skipped: false,
     source: 'live-demucs-stage',
-    audioPath,
+    audioPath: resolvedAudio,
     jobDir,
     stems,
     stemCount: stems.length,
