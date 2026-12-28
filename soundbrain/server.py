@@ -27,21 +27,33 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-from . import brain, bridge, dna as dna_mod, learner, matcher, scanner, search as search_mod
+from . import brain, bridge, dna as dna_mod, doctor, learner, matcher, scanner, search as search_mod
 from .config import Config
 from .db import Database
+from .jobs import JobRunner
+
+UI_PATH = Path(__file__).with_name("ui.html")
 
 
 class _Handler(BaseHTTPRequestHandler):
     server_version = "SoundBrain/1.0"
     db: Database
     cfg: Config
+    jobs: JobRunner
     quiet: bool = True
 
     # -- plumbing --------------------------------------------------------
     def log_message(self, fmt: str, *args: Any) -> None:  # noqa: A003
         if not self.quiet:
             super().log_message(fmt, *args)
+
+    def _send_html(self, body: bytes, status: int = 200) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
 
     def _send(self, payload: Any, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
@@ -63,9 +75,22 @@ class _Handler(BaseHTTPRequestHandler):
             return default
 
     # -- routes ----------------------------------------------------------
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
     def do_GET(self) -> None:  # noqa: N802
         route = urlparse(self.path).path.rstrip("/") or "/"
         params = self._query()
+        if route == "/ui":
+            try:
+                self._send_html(UI_PATH.read_bytes())
+            except OSError as exc:
+                self._send({"error": f"panel is missing: {exc}"}, 500)
+            return
         try:
             handler = self._routes().get(route)
             if handler is None:
@@ -89,6 +114,21 @@ class _Handler(BaseHTTPRequestHandler):
             payload = json.loads(raw.decode("utf-8") or "{}")
         except json.JSONDecodeError:
             self._send({"error": "invalid JSON body"}, 400)
+            return
+        if route == "/jobs":
+            action = payload.get("action")
+            if not isinstance(action, str):
+                self._send({"error": "action is required"}, 400)
+                return
+            try:
+                started = self.jobs.start(action)
+            except ValueError as exc:
+                self._send({"error": str(exc)}, 400)
+                return
+            except RuntimeError as exc:
+                self._send({"error": str(exc)}, 409)
+                return
+            self._send(started, 202)
             return
         if route == "/like":
             file_id = payload.get("file_id")
@@ -114,9 +154,11 @@ class _Handler(BaseHTTPRequestHandler):
                 "counts": self.db.counts(),
                 "roots": self.cfg.roots,
             },
+            "/doctor": self._doctor,
+            "/jobs": lambda p: self.jobs.snapshot(),
             "/inventory": lambda p: scanner.inventory(self.db),
             "/stats": lambda p: learner.summary(self.db),
-            "/brain": lambda p: brain.profile(self.db).as_dict(),
+            "/brain": self._brain,
             "/timeline": lambda p: brain.timeline(self.db, self._int(p, "limit", 20)),
             "/suggest": lambda p: brain.suggest(
                 self.db,
@@ -141,6 +183,17 @@ class _Handler(BaseHTTPRequestHandler):
         if not Path(path).exists():
             raise FileNotFoundError(f"no such file: {path}")
         return path
+
+    def _doctor(self, params: dict[str, str]) -> Any:
+        report = doctor.diagnose(self.cfg, self.db)
+        report["lines"] = doctor.lines(report, lang=params.get("lang", "en"))
+        return report
+
+    def _brain(self, params: dict[str, str]) -> Any:
+        prof = brain.profile(self.db)
+        payload = prof.as_dict()
+        payload["lines"] = brain.profile_lines(prof, lang=params.get("lang", "en"))
+        return payload
 
     def _dna(self, params: dict[str, str]) -> Any:
         path = self._require_path(params)
@@ -218,15 +271,28 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 def make_server(db: Database, cfg: Config, host: str | None = None, port: int | None = None, quiet: bool = True) -> ThreadingHTTPServer:
-    handler = type("BoundHandler", (_Handler,), {"db": db, "cfg": cfg, "quiet": quiet})
+    jobs = JobRunner(str(cfg.db_path if not getattr(db, "path", None) else db.path), cfg)
+    handler = type("BoundHandler", (_Handler,), {"db": db, "cfg": cfg, "jobs": jobs, "quiet": quiet})
     return ThreadingHTTPServer((host or cfg.server_host, port or cfg.server_port), handler)
 
 
-def serve(db: Database, cfg: Config, host: str | None = None, port: int | None = None, quiet: bool = False) -> None:
+def serve(
+    db: Database,
+    cfg: Config,
+    host: str | None = None,
+    port: int | None = None,
+    quiet: bool = False,
+    open_browser: bool = False,
+) -> None:
     httpd = make_server(db, cfg, host, port, quiet=quiet)
     address = f"http://{httpd.server_address[0]}:{httpd.server_address[1]}"
     print(f"SoundBrain bridge listening on {address}")
-    print(f"  try {address}/health  and  {address}/stats")
+    print(f"  panel  {address}/ui")
+    print(f"  try {address}/health  and  {address}/doctor")
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(address + "/ui")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

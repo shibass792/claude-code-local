@@ -36,7 +36,7 @@ def ingest_projects(
     force: bool = False,
 ) -> dict[str, Any]:
     """Parse every project file that is new or changed since the last run."""
-    rows = db.files(kind="project")
+    rows = [row for row in db.files(kind="project") if not _cubase_backup_of_indexed_project(db, str(row["path"]))]
     if not force:
         rows = [row for row in rows if _needs_parse(db, row)]
     if limit:
@@ -76,6 +76,18 @@ def ingest_projects(
         "failures": failures[:25],
         "elapsed": round(time.time() - started, 2),
     }
+
+
+def _cubase_backup_of_indexed_project(db: Database, path: str) -> bool:
+    """Cubase writes ``Track.bak`` beside ``Track.cpr``. Count the project once."""
+    candidate = Path(path)
+    if candidate.suffix.lower() != ".bak":
+        return False
+    sibling = candidate.with_suffix(".cpr")
+    if not sibling.exists():
+        return False
+    row = db.file_by_path(str(sibling))
+    return row is not None and int(row["missing"] or 0) == 0
 
 
 def _needs_parse(db: Database, row: Any) -> bool:

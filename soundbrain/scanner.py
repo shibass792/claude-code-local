@@ -50,6 +50,7 @@ class ScanStats:
     errors: int = 0
     dirs: int = 0
     missing: int = 0
+    missing_roots: list[str] = field(default_factory=list)
     by_kind: dict[str, int] = field(default_factory=dict)
     elapsed: float = 0.0
 
@@ -63,6 +64,7 @@ class ScanStats:
             "errors": self.errors,
             "dirs": self.dirs,
             "missing": self.missing,
+            "missing_roots": list(self.missing_roots),
             "by_kind": dict(sorted(self.by_kind.items())),
             "elapsed": round(self.elapsed, 2),
         }
@@ -229,6 +231,7 @@ def scan(
 
     for root in targets:
         if not root.exists():
+            stats.missing_roots.append(str(root))
             continue
         for path, stat in walk(root, cfg, stats):
             rec = classify(path, root, stat)

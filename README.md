@@ -909,10 +909,14 @@ bash ~/NarrateClaude/narrative-claude.sh
 ```bash
 pip install -r requirements-soundbrain.txt
 python -m soundbrain init          # detects your drives and decoders
+python -m soundbrain doctor        # what is ready, and the next command
 python -m soundbrain pipeline      # scan → analyse → parse projects → learn
-python -m soundbrain search "I want a bass like Astrix"
-python -m soundbrain project "H:\Projects\Night Track.cpr"
+python -m soundbrain serve --open  # local panel at http://127.0.0.1:8770/ui
 ```
+
+On Windows, `launchers\SoundBrain.cmd` does that install and opens the panel.
+After that the engine runs on the machine alone: scan, search, and project
+reports do not need an assistant. Hebrew start guide: [docs/SOUNDBRAIN-START.md](docs/SOUNDBRAIN-START.md).
 
 ```
 Night Track 145 F#m — full-on psytrance | 145 BPM | F# minor | rolling bass | fullon kick

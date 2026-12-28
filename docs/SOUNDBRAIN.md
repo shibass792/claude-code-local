@@ -39,7 +39,13 @@ soundbrain serve                      # local HTTP bridge on 127.0.0.1:8770
 ```bash
 pip install -r requirements-soundbrain.txt
 python -m soundbrain init
+python -m soundbrain doctor
 ```
+
+On Windows, double-click `launchers\SoundBrain.cmd`. It installs the requirements,
+detects the drives, and opens the local panel at `http://127.0.0.1:8770/ui`.
+From that panel you can scan, search, and ask what fits a project. The short
+Hebrew operator guide is [`docs/SOUNDBRAIN-START.md`](SOUNDBRAIN-START.md).
 
 Only **numpy** is mandatory. `soundfile` (libsndfile) adds fast flac/aiff/ogg
 decoding, and `ffmpeg` on `PATH` covers mp3/m4a/opus. Plain PCM `.wav` — most of
@@ -298,6 +304,7 @@ delete it; nothing about your taste is inferred anywhere else.
 
 | command | stage | what it does |
 | --- | --- | --- |
+| `doctor [--lang he]` | — | readiness check: Python, decoders, mounted roots, next step |
 | `init` | — | detect drives, write `~/.soundbrain/config.json`, report decoders |
 | `scan` | 1 | index every configured root, incrementally |
 | `inventory` | 1 | per-drive counts, tools found, coverage check, top libraries |
@@ -329,6 +336,9 @@ scripting against it.
 
 | route | returns |
 | --- | --- |
+| `GET /ui` | local browser panel: scan, search, project report, Brain Mode |
+| `GET /doctor` | readiness report |
+| `GET /jobs` · `POST /jobs {"action":"pipeline"}` | background scan, analysis and learning |
 | `GET /health` | database path, file counts, configured roots |
 | `GET /inventory` | stage 1 inventory |
 | `GET /stats` | stages 5+6 |
@@ -485,7 +495,7 @@ Being explicit, because the honest limits are part of the design:
 ## Tests
 
 ```bash
-python -m pytest tests/soundbrain -q      # 138 tests
+python -m pytest tests/soundbrain -q
 ```
 
 The suite generates its own audio, so the expectations are meaningful rather than

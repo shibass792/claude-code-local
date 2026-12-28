@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 from typing import Any, Sequence
 
-from . import analyzer, brain, bridge, dna as dna_mod, learner, matcher, scanner, search as search_mod, server
+from . import analyzer, brain, bridge, dna as dna_mod, doctor, learner, matcher, scanner, search as search_mod, server
 from .audio import io as audio_io
 from .config import Config, load_config
 from .db import Database
@@ -92,6 +92,16 @@ def _resolve_seed(db: Database, target: str) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
+def cmd_doctor(args: argparse.Namespace) -> int:
+    db, cfg = _open(args)
+    try:
+        report = doctor.diagnose(cfg, db)
+        _out(report, args.json, doctor.lines(report, lang=args.lang))
+        return 0 if report["ok"] else 1
+    finally:
+        db.close()
+
+
 def cmd_init(args: argparse.Namespace) -> int:
     cfg = load_config(getattr(args, "config", None), roots=getattr(args, "roots", None))
     cfg.ensure_dirs()
@@ -123,6 +133,8 @@ def cmd_scan(args: argparse.Namespace) -> int:
             f"  new {stats.added} · changed {stats.changed} · unchanged {stats.unchanged} · gone {stats.missing} · errors {stats.errors}",
             "  by kind: " + ", ".join(f"{k}={v}" for k, v in sorted(stats.by_kind.items())),
         ]
+        for root in stats.missing_roots:
+            lines.append(f"  root not found, skipped: {root}")
         _out(payload, args.json, lines)
     finally:
         db.close()
@@ -385,7 +397,7 @@ def cmd_brain(args: argparse.Namespace) -> int:
 def cmd_serve(args: argparse.Namespace) -> int:
     db, cfg = _open(args)
     try:
-        server.serve(db, cfg, host=args.host, port=args.port, quiet=args.quiet)
+        server.serve(db, cfg, host=args.host, port=args.port, quiet=args.quiet, open_browser=args.open)
     finally:
         db.close()
     return 0
@@ -416,8 +428,15 @@ def cmd_pipeline(args: argparse.Namespace) -> int:
         print("stage 1 — scanning")
         stats = scanner.scan(db, cfg, roots=args.roots)
         print(f"  {stats.seen} files ({stats.added} new, {stats.changed} changed) in {stats.elapsed:.1f}s")
+        for root in stats.missing_roots:
+            print(f"  root not found, skipped: {root}")
         print("stage 2+3 — analysing audio")
-        analysis = analyzer.analyze_pending(db, cfg, limit=args.limit)
+
+        def analysis_progress(path: str, index: int, total: int) -> None:
+            if not args.quiet and (index == 1 or index == total or index % 25 == 0):
+                print(f"  [{index}/{total}] {Path(path).name[:80]}", flush=True)
+
+        analysis = analyzer.analyze_pending(db, cfg, limit=args.limit, progress=analysis_progress)
         print(f"  {analysis['analyzed']}/{analysis['total']} analysed in {analysis['elapsed']}s")
         print("stage 5+6 — parsing projects")
         projects = learner.ingest_projects(db, cfg, limit=args.limit)
@@ -445,6 +464,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     parser.add_argument("--quiet", action="store_true", help="suppress per-file progress")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("doctor", help="check that this machine can run the engine on its own")
+    p.add_argument("--lang", choices=("en", "he"), default="en")
+    p.set_defaults(func=cmd_doctor)
 
     p = sub.add_parser("init", help="write a config file and show what was detected")
     p.add_argument("--roots", nargs="*", help="scan roots, e.g. H:\\ D:\\ F:\\ C:\\Users\\shibass\\")
@@ -530,9 +553,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--lang", choices=("en", "he"), default="en")
     p.set_defaults(func=cmd_brain)
 
-    p = sub.add_parser("serve", help="run the local bridge HTTP API")
+    p = sub.add_parser("serve", help="run the local bridge HTTP API and the browser panel")
     p.add_argument("--host", default=None)
     p.add_argument("--port", type=int, default=None)
+    p.add_argument("--open", action="store_true", help="open the local panel in a browser")
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("watch", help="watch project folders and report on every save")
