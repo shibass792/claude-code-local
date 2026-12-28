@@ -1,6 +1,7 @@
 const axios = require('axios');
 const { appendLog, snapshotState } = require('./creation-log');
 const { probeOllama } = require('./engines');
+const { generateHooksViaKiro } = require('./kiro-crew');
 
 function buildMetadataHooks({ title, bpm, key }) {
   const track = title || 'ShiBass Progressive Psytrance';
@@ -103,12 +104,22 @@ async function generateViralHooks(input = {}) {
   const key = input.key;
   const language = input.language || 'he';
 
-  let result = await generateWithOllama({ title, bpm, key, language }).catch((error) => ({
+  const failures = [];
+
+  let result = await generateHooksViaKiro({ title, bpm, key, language }).catch((error) => ({
     ok: false,
     error: error.message,
   }));
+  if (!result.ok) {
+    failures.push(result.error || 'Kiro Crew unavailable');
+    result = await generateWithOllama({ title, bpm, key, language }).catch((error) => ({
+      ok: false,
+      error: error.message,
+    }));
+  }
 
   if (!result.ok) {
+    failures.push(result.error || 'Ollama unavailable');
     result = await generateWithOpenAiCompat({ title, bpm, key, language }).catch((error) => ({
       ok: false,
       error: error.message,
@@ -116,12 +127,13 @@ async function generateViralHooks(input = {}) {
   }
 
   if (!result.ok) {
+    failures.push(result.error || 'LLM unavailable');
     const hooks = buildMetadataHooks({ title, bpm, key });
     const payload = {
       success: true,
       mock: false,
       engine: 'metadata',
-      fallbackReason: result.error || 'LLM unavailable',
+      fallbackReason: failures.filter(Boolean).join('; '),
       title,
       bpm: bpm ?? null,
       key: key ?? null,

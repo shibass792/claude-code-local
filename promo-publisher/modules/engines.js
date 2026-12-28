@@ -8,6 +8,7 @@ const metaPublisher = require('./publishers/meta');
 const tiktokPublisher = require('./publishers/tiktok');
 const { MUSIC_INDEX, BG_INDEX, readJson } = require('./store');
 const sql = require('./sql-db');
+const kiroCrew = require('./kiro-crew');
 
 const execFileAsync = promisify(execFile);
 
@@ -229,10 +230,23 @@ function probeBackgrounds() {
   };
 }
 
+async function probeKiro() {
+  const probe = await kiroCrew.probeKiroCrew();
+  return {
+    id: 'kiro',
+    label: 'Kiro Crew / ReelHook',
+    available: Boolean(probe.up),
+    url: probe.origin,
+    port: probe.port,
+    error: probe.up ? null : (probe.error || 'Down — run START-KIRO-CREW.ps1'),
+  };
+}
+
 async function getEngineStatus({ log = false } = {}) {
-  const [ffmpeg, ffprobe, ollama, openaiCompat, ytDlp, instapy, remotion] = await Promise.all([
+  const [ffmpeg, ffprobe, kiro, ollama, openaiCompat, ytDlp, instapy, remotion] = await Promise.all([
     probeFfmpeg(),
     probeFfprobe(),
+    probeKiro(),
     probeOllama(),
     probeOpenAiCompat(),
     probeYtDlp(),
@@ -246,6 +260,7 @@ async function getEngineStatus({ log = false } = {}) {
   const engines = {
     ffmpeg,
     ffprobe,
+    kiro,
     ollama,
     openaiCompat,
     ytDlp,

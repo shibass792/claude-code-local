@@ -541,6 +541,21 @@ function renderEngineChips(status) {
   }).join('');
 }
 
+function setHookEngineBadge(result) {
+  const badge = document.getElementById('hook-engine-badge');
+  if (!badge) {
+    return;
+  }
+  if (!result?.success) {
+    badge.className = 'engine-chip off';
+    badge.textContent = `ReelHook: ${result?.error || 'שגיאה'}`;
+    return;
+  }
+  const engine = result.engine || '—';
+  badge.className = engine === 'kiro' ? 'engine-chip ok' : 'engine-chip off';
+  badge.textContent = `ReelHook: ${engine}`;
+}
+
 async function refreshDbStatus() {
   const label = document.getElementById('db-status');
   if (!label || !window.api?.getDbHealth) {
@@ -1126,6 +1141,7 @@ function setupStudioActions() {
       title: track?.name || 'ShiBass Progressive Psytrance',
       bpm: 142,
     });
+    setHookEngineBadge(result);
     await refreshCreationLog();
     showToast(result.success ? `${result.hooks.length} הוקים מ-${result.engine}` : result.error);
   });

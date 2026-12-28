@@ -354,11 +354,12 @@ function organicTools(engines, inventory) {
   const pack = getPackStatus();
   const ffmpeg = Boolean(engines?.ffmpeg?.available);
   const musicReady = (inventory.tracks ?? 0) > 0;
+  const kiro = Boolean(engines?.kiro?.available);
   const ollama = Boolean(engines?.ollama?.available);
   const openai = Boolean(engines?.openaiCompat?.available);
   const ytdlp = Boolean(engines?.ytDlp?.available);
   const meta = Boolean(engines?.meta?.available);
-  const hooksReady = ollama || openai || true;
+  const hooksReady = kiro || ollama || openai || true;
 
   return [
     {
@@ -389,9 +390,9 @@ function organicTools(engines, inventory) {
       action: 'hooks',
       title: 'הוקים מהמחשב → כיתוב רילס',
       ready: hooksReady,
-      tool: ollama ? 'Ollama' : openai ? 'OpenAI-compatible' : 'Metadata engine',
-      how: 'שלושה הוקים ויראליים בלי קופירייטר. Ollama אם רץ על 11434; אחרת מנוע metadata על שם הטראק וה-BPM.',
-      next: ollama || openai ? 'ReelHook AI על הטראק הנבחר' : 'Ollama כבוי — ההוקים עדיין אמיתיים מהמטא-דאטה של הטראק',
+      tool: kiro ? 'Kiro Crew' : ollama ? 'Ollama' : openai ? 'OpenAI-compatible' : 'Metadata engine',
+      how: 'שלושה הוקים ויראליים. Kiro Crew על 5476 אם רץ; אחרת Ollama על 11434; אחרת metadata על שם הטראק וה-BPM.',
+      next: kiro || ollama || openai ? 'ReelHook AI על הטראק הנבחר' : 'Kiro ו-Ollama כבויים — ההוקים עדיין אמיתיים מהמטא-דאטה',
     },
     {
       id: 'radar',
@@ -563,6 +564,7 @@ function writeEpk({ inventory = {}, engines = {}, pending = 0, links = {} } = {}
     `- Renders waiting for approval: ${pending}`,
     `- FFmpeg: ${engines.ffmpeg?.available ? 'ready' : 'missing'}`,
     `- Meta Graph: ${engines.meta?.available ? 'configured' : 'tokens missing'}`,
+    `- Kiro Crew: ${engines.kiro?.available ? 'ready' : 'offline'}`,
     `- Ollama: ${engines.ollama?.available ? 'ready' : 'offline'}`,
     `- Psy-Tech Pack Vol. 1: ${pack.ready ? `${pack.midiCount} MIDI ready` : 'not generated yet'}`,
     '',

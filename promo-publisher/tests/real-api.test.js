@@ -57,7 +57,7 @@ test('generateViralHooks returns real engine payload', async () => {
   const result = await generateViralHooks({ title: 'Vandeta Forest', bpm: 143 });
   assert.equal(result.success, true);
   assert.equal(result.mock, false);
-  assert.ok(['ollama', 'openai_compat', 'metadata'].includes(result.engine));
+  assert.ok(['kiro', 'ollama', 'openai_compat', 'metadata'].includes(result.engine));
   assert.ok(result.hooks.length >= 2);
 });
 
@@ -123,6 +123,17 @@ test('HTTP studio API serves engines and music index', async () => {
   const engines = await fetch(`http://127.0.0.1:${port}/api/engines`).then((res) => res.json());
   assert.equal(engines.mock, false);
   assert.equal(engines.engines.ffmpeg.available, true);
+  assert.equal(engines.engines.kiro.id, 'kiro');
+  assert.equal(typeof engines.engines.kiro.available, 'boolean');
+  const hooks = await fetch(`http://127.0.0.1:${port}/api/hooks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Vandeta Forest', bpm: 143 }),
+  }).then((res) => res.json());
+  assert.equal(hooks.success, true);
+  assert.equal(hooks.mock, false);
+  assert.ok(['kiro', 'ollama', 'openai_compat', 'metadata'].includes(hooks.engine));
+  assert.ok(hooks.hooks.length >= 2);
   const connections = await fetch(`http://127.0.0.1:${port}/api/connections`).then((res) => res.json());
   assert.equal(connections.kiro.mock, false);
   assert.equal(typeof connections.kiro.label, 'string');
