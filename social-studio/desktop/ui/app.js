@@ -412,7 +412,7 @@ function renderWatchlist(watchlist) {
     remove.textContent = "×";
     remove.addEventListener("click", async () => {
       await guard(api.radar.removeArtist(artist.handle));
-      loadRadar();
+      await loadRadar();
     });
 
     chip.append(label, remove);
@@ -484,7 +484,9 @@ function renderIdeas(ideas) {
       open.type = "button";
       open.className = "btn btn-ghost";
       open.textContent = "פתח את הפוסט המקורי";
-      open.addEventListener("click", () => guard(api.openExternal(idea.url)));
+      open.addEventListener("click", async () => {
+        await guard(api.openExternal(idea.url));
+      });
       card.append(open);
     }
 
@@ -759,7 +761,9 @@ async function loadHistory() {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = platform;
-        button.addEventListener("click", () => guard(api.openExternal(url)));
+        button.addEventListener("click", async () => {
+          await guard(api.openExternal(url));
+        });
         links.append(button);
       }
       row.append(links);
@@ -824,7 +828,7 @@ function wire() {
     if (result) {
       const errors = result.errors.length ? ` · ${result.errors.length} שגיאות` : "";
       toast(`נאספו ${result.collected} פוסטים, ${result.added} חדשים${errors}`, "ok");
-      loadRadar();
+      await loadRadar();
     }
   });
 
@@ -836,7 +840,7 @@ function wire() {
     });
     el("artist-name").value = "";
     el("artist-url").value = "";
-    loadRadar();
+    await loadRadar();
   });
 
   el("btn-pick").addEventListener("click", async () => {
@@ -858,8 +862,12 @@ function wire() {
     addFiles(paths.filter(Boolean));
   });
 
-  el("btn-refresh-status").addEventListener("click", loadStatus);
-  el("btn-refresh-history").addEventListener("click", loadHistory);
+  el("btn-refresh-status").addEventListener("click", async () => {
+    await loadStatus();
+  });
+  el("btn-refresh-history").addEventListener("click", async () => {
+    await loadHistory();
+  });
 
   el("token-account").addEventListener("change", (event) => {
     el("meta-extra").hidden = event.target.value !== "meta";
@@ -878,7 +886,7 @@ function wire() {
     }
     await guard(api.vault.set(account, payload), { success: "נשמר מוצפן מקומית" });
     el("token-value").value = "";
-    loadStatus();
+    await loadStatus();
   });
 
   trackPlayback();

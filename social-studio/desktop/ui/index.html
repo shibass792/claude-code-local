@@ -142,8 +142,14 @@
           <div class="watchlist-editor card">
             <h3>רשימת מעקב</h3>
             <div class="watchlist-add">
-              <input type="text" id="artist-name" placeholder="שם האמן" />
-              <input type="text" id="artist-url" dir="ltr" placeholder="כתובת הערוץ או הפרופיל" />
+              <label class="field">
+                <span>שם האמן</span>
+                <input type="text" id="artist-name" placeholder="שם האמן" />
+              </label>
+              <label class="field">
+                <span>כתובת הערוץ או הפרופיל</span>
+                <input type="text" id="artist-url" dir="ltr" placeholder="כתובת הערוץ או הפרופיל" />
+              </label>
               <button class="btn btn-ghost" id="btn-add-artist">הוסף</button>
             </div>
             <div class="watchlist" id="watchlist"></div>
@@ -209,15 +215,27 @@
           <div class="card token-form">
             <h3>הוספת חיבור</h3>
             <div class="token-row">
-              <select id="token-account">
-                <option value="meta">Instagram / Facebook (Meta)</option>
-                <option value="tiktok">TikTok</option>
-              </select>
-              <input type="password" id="token-value" dir="ltr" placeholder="Access token" />
+              <label class="field">
+                <span>חשבון</span>
+                <select id="token-account">
+                  <option value="meta">Instagram / Facebook (Meta)</option>
+                  <option value="tiktok">TikTok</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Access token</span>
+                <input type="password" id="token-value" dir="ltr" placeholder="Access token" />
+              </label>
             </div>
             <div class="token-row" id="meta-extra">
-              <input type="text" id="token-ig" dir="ltr" placeholder="Instagram user id" />
-              <input type="text" id="token-page" dir="ltr" placeholder="Facebook page id" />
+              <label class="field">
+                <span>Instagram user id</span>
+                <input type="text" id="token-ig" dir="ltr" placeholder="Instagram user id" />
+              </label>
+              <label class="field">
+                <span>Facebook page id</span>
+                <input type="text" id="token-page" dir="ltr" placeholder="Facebook page id" />
+              </label>
             </div>
             <button class="btn btn-ghost" id="btn-save-token">שמור מוצפן</button>
             <p class="hint">

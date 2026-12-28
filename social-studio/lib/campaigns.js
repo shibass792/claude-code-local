@@ -416,7 +416,7 @@ function fingerprintContent(content, platforms) {
     captionHe: content?.captionHe || "",
     captionEn: content?.captionEn || "",
     hashtags: content?.hashtags || "",
-    platforms: [...(platforms || [])].sort(),
+    platforms: [...(platforms || [])].sort((a, b) => String(a).localeCompare(String(b))),
   });
   return crypto.createHash("sha256").update(payload).digest("hex").slice(0, 32);
 }

@@ -189,7 +189,7 @@ class Radar {
       posts: posts.length,
       winners: scored.filter((p) => p.isWinner).length,
       lastCollectedAt:
-        posts.map((p) => p.collectedAt).sort().at(-1) || null,
+        posts.map((p) => p.collectedAt).sort((a, b) => String(a).localeCompare(String(b))).at(-1) || null,
     };
   }
 }

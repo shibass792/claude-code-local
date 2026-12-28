@@ -580,6 +580,7 @@ select:focus {
   flex-wrap: wrap;
 }
 
+.watchlist-add .field,
 .watchlist-add input {
   flex: 1;
   min-width: 160px;

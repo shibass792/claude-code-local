@@ -328,8 +328,9 @@ visible in a static review.
   directory, never `file://`, and the renderer has no Node integration.
 - The media tunnel serves exactly one file at an unguessable path and closes on a timer, a request
   cap and on completion. Path traversal is covered by tests.
-- `shell.openExternal` refuses anything that is not `http(s)`, and "reveal in folder" refuses paths
-  outside the studio home.
+- `shell.openExternal` parses the URL, allows only `http` and `https`, and refuses URLs that carry
+  credentials. "Reveal in folder" refuses paths outside the studio home, including sibling paths
+  that only share the home directory prefix.
 
 ---
 

@@ -234,13 +234,25 @@ function registerHandlers() {
   handle("vault:status", () => studio.vault.status());
 
   handle("shell:open-external", (url) => {
-    if (!/^https?:\/\//.test(String(url))) throw new Error("Refusing to open a non-web URL");
-    return shell.openExternal(url);
+    let parsed;
+    try {
+      parsed = new URL(String(url));
+    } catch {
+      throw new Error("Refusing to open an invalid URL");
+    }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error("Refusing to open a non-web URL");
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error("Refusing to open a URL with credentials");
+    }
+    return shell.openExternal(parsed.href);
   });
   handle("shell:reveal", (target) => {
     const root = path.resolve(studio.config.paths.home);
     const resolved = path.resolve(target);
-    if (!resolved.startsWith(root)) throw new Error("Refusing to reveal a path outside the studio home");
+    const insideHome = resolved === root || resolved.startsWith(root + path.sep);
+    if (!insideHome) throw new Error("Refusing to reveal a path outside the studio home");
     shell.showItemInFolder(resolved);
     return true;
   });
