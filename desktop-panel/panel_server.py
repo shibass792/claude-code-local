@@ -10,12 +10,14 @@ from __future__ import annotations
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -211,8 +213,13 @@ function paint(data){
     data.machine + '\n' + data.platform + '\n' + (data.mlx.detail || '');
 }
 async function load(){
-  const r = await fetch('/api/status');
-  paint(await r.json());
+  try {
+    const r = await fetch('/api/status');
+    if (!r.ok) throw new Error(String(r.status));
+    paint(await r.json());
+  } catch (err) {
+    document.getElementById('routes').textContent = 'הסטטוס לא נטען: ' + err;
+  }
 }
 document.getElementById('gallery').innerHTML = DEMOS.map(d => `
   <figure>
@@ -250,10 +257,20 @@ def _http_ok(url: str, timeout: float = 1.5) -> tuple[bool, str]:
         return False, _short_reason(str(exc))
 
 
+def _mlx_python() -> Path | None:
+    bindir = Path.home() / ".local" / "mlx-server" / "bin"
+    for name in ("python3", "python"):
+        candidate = bindir / name
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _mlx_status() -> dict:
-    py = Path.home() / ".local" / "mlx-server" / "bin" / "python"
-    if not py.is_file():
-        return {"installed": False, "version": "אין venv", "detail": str(py)}
+    py = _mlx_python()
+    if py is None:
+        missing = Path.home() / ".local" / "mlx-server" / "bin" / "python3"
+        return {"installed": False, "version": "אין venv", "detail": str(missing)}
     try:
         out = subprocess.check_output(
             [str(py), "-c", "import mlx.core as m; print(m.__version__)"],
@@ -317,7 +334,7 @@ def _placeholder(video_id: str) -> bytes:
 <rect width="640" height="360" fill="#0e2226"/>
 <rect x="8" y="8" width="624" height="344" rx="12" fill="none" stroke="#1c3a3f" stroke-width="2"/>
 <text x="320" y="150" text-anchor="middle" fill="#3ddecb" font-family="sans-serif" font-size="28">{title}</text>
-<text x="320" y="196" text-anchor="middle" fill="#8eada8" font-family="sans-serif" font-size="16">thumbnail unavailable from this network</text>
+<text x="320" y="196" text-anchor="middle" fill="#8eada8" font-family="sans-serif" font-size="16">התמונה לא זמינה מהרשת הזו</text>
 <text x="320" y="230" text-anchor="middle" fill="#8eada8" font-family="sans-serif" font-size="14">youtube.com/watch?v={video_id}</text>
 </svg>"""
     return svg.encode("utf-8")
@@ -366,10 +383,7 @@ def youtube_thumb(video_id: str) -> tuple[bytes, str] | None:
                     return payload
             except (urllib.error.URLError, TimeoutError, OSError):
                 continue
-    payload = (_placeholder(video_id), "image/svg+xml")
-    with _thumb_lock:
-        _thumb_cache[video_id] = payload
-    return payload
+    return (_placeholder(video_id), "image/svg+xml")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -430,32 +444,23 @@ def _desktop_dir() -> Path:
 
 
 def _mac_launcher(root: str) -> str:
+    script = str(Path(root) / "desktop-panel" / "panel_server.py")
     return f"""#!/bin/bash
 # פאנל Claude Local — שולחן העבודה
-ROOT={json.dumps(root)}
-PORT="${{PANEL_PORT:-8765}}"
-URL="http://127.0.0.1:${{PORT}}/"
-LOG="${{TMPDIR:-/tmp}}/claude-local-panel.log"
-if ! curl -sf --max-time 1 "$URL" >/dev/null 2>&1; then
-  nohup python3 "$ROOT/desktop-panel/panel_server.py" >>"$LOG" 2>&1 &
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    curl -sf --max-time 1 "$URL" >/dev/null 2>&1 && break
-    sleep 0.3
-  done
+if ! python3 {json.dumps(script)} --open; then
+  echo "הפאנל לא נפתח. הפרטים ב-/tmp/claude-local-panel.log"
+  read -r _
+  exit 1
 fi
-open "$URL"
 """
 
 
 def _win_launcher(root: str) -> str:
-    escaped = root.replace("%", "%%")
+    script = str(Path(root) / "desktop-panel" / "panel_server.py")
+    py = sys.executable
     return f"""@echo off
-set "ROOT={escaped}"
-set "URL=http://127.0.0.1:8765/"
-python -c "import urllib.request; urllib.request.urlopen('%URL%', timeout=1)" 1>nul 2>nul
-if errorlevel 1 start "Claude Local Panel" /min python "%ROOT%\\desktop-panel\\panel_server.py"
-ping -n 2 127.0.0.1 >nul
-start "" "%URL%"
+"{py}" "{script}" --open
+if errorlevel 1 pause
 """
 
 
@@ -467,7 +472,7 @@ Version=1.0
 Type=Application
 Name=פאנל Claude Local
 Comment=סטטוס, מידע ותמונות של Claude Code Local
-Exec={opener}
+Exec="{opener}"
 Icon={icon}
 Terminal=false
 Categories=Utility;
@@ -495,12 +500,118 @@ def install_desktop_shortcut() -> Path:
     apps = Path.home() / ".local" / "share" / "applications"
     apps.mkdir(parents=True, exist_ok=True)
     (apps / "claude-local-panel.desktop").write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+    if shutil.which("gio"):
+        subprocess.run(
+            ["gio", "set", str(path), "metadata::trusted", "true"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
     return path
+
+
+def panel_url() -> str:
+    return f"http://{HOST}:{PORT}/"
+
+
+def panel_responds() -> bool:
+    try:
+        with urllib.request.urlopen(panel_url(), timeout=1) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def open_browser(url: str) -> None:
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", url])
+        return
+    if sys.platform == "win32":
+        webbrowser.open(url)
+        return
+    chrome = shutil.which("google-chrome") or shutil.which("google-chrome-stable")
+    if chrome:
+        subprocess.Popen(
+            [chrome, f"--app={url}", "--window-size=1280,860"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return
+    webbrowser.open(url)
+
+
+def ensure_panel_server() -> None:
+    if panel_responds():
+        return
+    log_path = Path(os.environ.get("TMPDIR", "/tmp")) / "claude-local-panel.log"
+    with log_path.open("a", encoding="utf-8") as log:
+        subprocess.Popen(
+            [sys.executable, str(Path(__file__).resolve())],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    for _ in range(40):
+        if panel_responds():
+            return
+        time.sleep(0.25)
+    raise SystemExit(f"הפאנל לא עלה. הפרטים ב-{log_path}")
+
+
+def router_responds() -> bool:
+    up, _body = _http_ok("http://127.0.0.1:4010/health", timeout=1)
+    return up
+
+
+def ensure_router() -> None:
+    if router_responds() or not ROUTER.is_file():
+        return
+    log_path = Path(os.environ.get("TMPDIR", "/tmp")) / "claude-local-router.log"
+    with log_path.open("a", encoding="utf-8") as log:
+        subprocess.Popen(
+            [sys.executable, str(ROUTER)],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    for _ in range(40):
+        if router_responds():
+            return
+        time.sleep(0.25)
+
+
+def launch_panel() -> None:
+    install_desktop_shortcut()
+    ensure_router()
+    ensure_panel_server()
+    open_browser(panel_url())
+
+
+def check_panel_files() -> None:
+    if not ICON.is_file():
+        raise SystemExit(f"missing icon: {ICON}")
+    if not ROUTER.is_file():
+        raise SystemExit(f"missing router: {ROUTER}")
+    for video_id, _title, _blurb in DEMOS:
+        stored = _disk_thumb(video_id)
+        if video_id in {"V_J1LpNGwmY", "4ETqEjjopUk", "PLbV4QtFmFY"} and stored is None:
+            raise SystemExit(f"missing thumbnail: {video_id}")
+    mac = _mac_launcher(str(ROOT))
+    win = _win_launcher(str(ROOT))
+    if "--open" not in mac or "--open" not in win:
+        raise SystemExit("desktop launchers do not call --open")
+    print("panel files ok", flush=True)
 
 
 def main() -> None:
     if "--install-desktop" in sys.argv:
         print(install_desktop_shortcut(), flush=True)
+        return
+    if "--open" in sys.argv:
+        launch_panel()
+        return
+    if "--check" in sys.argv:
+        check_panel_files()
         return
     install_desktop_shortcut()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
