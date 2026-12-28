@@ -653,6 +653,38 @@ function setupSprintDesk() {
       if (pre) pre.textContent = `שגיאה: ${e.message}`;
     }
   });
+  async function runDemucsFromUi() {
+    const pre = document.getElementById('quality-log')
+      || document.getElementById('ops-log')
+      || document.getElementById('player-now')
+      || document.getElementById('create-log');
+    if (pre) pre.textContent = 'עיבוד 2 — Demucs (לא מדלג)…';
+    try {
+      const status = window.api?.demucsStatus
+        ? await window.api.demucsStatus()
+        : await fetch('http://127.0.0.1:4051/api/demucs').then((x) => x.json());
+      const current = playerState.items[playerState.index];
+      let result = status;
+      if (status.wired && current?.path) {
+        result = window.api?.runDemucs
+          ? await window.api.runDemucs({ filePath: current.path })
+          : await fetch('http://127.0.0.1:4051/api/demucs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filePath: current.path }),
+          }).then((x) => x.json());
+      } else if (status.wired) {
+        result = window.api?.watchDemucs
+          ? await window.api.watchDemucs()
+          : await fetch('http://127.0.0.1:4051/api/demucs/watch', { method: 'POST' }).then((x) => x.json());
+      }
+      if (pre) pre.textContent = result.log || JSON.stringify(result, null, 2);
+    } catch (e) {
+      if (pre) pre.textContent = `שגיאה: ${e.message}`;
+    }
+  }
+  document.getElementById('btn-demucs-run')?.addEventListener('click', runDemucsFromUi);
+  document.getElementById('btn-player-demucs')?.addEventListener('click', runDemucsFromUi);
   document.getElementById('btn-ads-csv')?.addEventListener('click', async () => {
     const report = await window.api.pickAdsCsv();
     if (report.canceled) return;

@@ -111,6 +111,13 @@ $envLines = @(
 Set-Content -Path $cfgFile -Value $envLines -Encoding UTF8
 Write-Host ("Wrote " + $cfgFile) -ForegroundColor Green
 
+$stageJs = Join-Path $Root "promo-publisher\modules\demucs-stage.js"
+if (Test-Path $stageJs) {
+  Push-Location (Join-Path $Root "promo-publisher")
+  node -e "require('./modules/demucs-stage').getDemucsStatus()"
+  Pop-Location
+}
+
 Write-Host ""
 Write-Host "Set these BEFORE starting MIDI Forge (8791):" -ForegroundColor White
 foreach ($line in $envLines) {

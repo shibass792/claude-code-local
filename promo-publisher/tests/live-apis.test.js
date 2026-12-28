@@ -79,9 +79,13 @@ describe('engines status', () => {
     assert.equal(status.policy.instapy, 'disabled');
     assert.equal(status.policy.instagram, 'meta-graph-api');
     assert.ok(status.engines.ffmpeg);
+    assert.ok(status.engines.demucs);
+    assert.equal(status.engines.demucs.ok, status.engines.demucs.detail.includes('ready'));
     const log = engines.formatStatusLog(status);
     assert.match(log, /not a simulator/i);
     assert.match(log, /InstaPy\/Selenium = disabled/);
+    assert.match(log, /\[DEMUCS\]/);
+    assert.equal(log.includes('skipping'), false);
   });
 });
 

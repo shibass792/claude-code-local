@@ -277,6 +277,23 @@ window.addEventListener('DOMContentLoaded', async () => {
       .then((data) => appendLog(data.log || JSON.stringify(data, null, 2)))
       .catch((e) => appendLog(String(e)));
   });
+  $('btn-demucs').addEventListener('click', async () => {
+    appendLog('[DEMUCS] עיבוד 2 — לא מדלג על WAV');
+    try {
+      const status = await api('/api/demucs');
+      appendLog(status.log || JSON.stringify(status, null, 2));
+      if (!status.wired) return;
+      const payload = state.selectedAudioPath
+        ? { filePath: state.selectedAudioPath }
+        : {};
+      const result = payload.filePath
+        ? await api('/api/demucs', { method: 'POST', body: JSON.stringify(payload) })
+        : await api('/api/demucs/watch', { method: 'POST', body: '{}' });
+      appendLog(result.log || JSON.stringify(result, null, 2));
+    } catch (e) {
+      appendLog(String(e));
+    }
+  });
   $('btn-status').addEventListener('click', () => refreshStatus().catch((e) => appendLog(String(e))));
   $('btn-hooks').addEventListener('click', () => generateHooks().catch((e) => appendLog(String(e))));
   $('btn-render').addEventListener('click', () => renderReel().catch((e) => appendLog(String(e))));

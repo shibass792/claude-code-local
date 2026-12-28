@@ -25,6 +25,16 @@ start "ShiBass Transcriber" /MIN cmd /c "cd /d %PP% && node transcriber-server.j
 echo Starting library compat :4000 if IDE is down ...
 start "ShiBass Library Compat 4000" /MIN cmd /c "cd /d %PP% && node line-compat-4000.js"
 
+echo Starting Demucs audio stage :8015 if Full Audio Worker is down ...
+start "ShiBass Demucs 8015" /MIN cmd /c "cd /d %PP% && node audio-worker-8015.js"
+
+if exist "%ROOT%\config\demucs.env" (
+  echo Starting Demucs MIDI_EXPORT watcher...
+  start "ShiBass Demucs Watcher" /MIN powershell -NoProfile -ExecutionPolicy Bypass -File "%ROOT%\scripts\watch-midi-export-demucs.ps1"
+) else (
+  echo Demucs not wired yet. Run scripts\wire-demucs-for-midi-forge.ps1 then START-MIDI-FORGE-DEMUCS.cmd
+)
+
 timeout /t 2 /nobreak >nul
 
 echo Generating dated psy_pack_v3 (50 MIDI, Phrygian Family)...

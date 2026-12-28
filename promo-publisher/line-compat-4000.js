@@ -13,6 +13,7 @@ const path = require('path');
 const mediaLibrary = require('./modules/media-library');
 const { getLineStatus } = require('./modules/line-status');
 const { scanQuality } = require('./modules/quality-scan');
+const { getDemucsStatus, runDemucs, processWatchDir } = require('./modules/demucs-stage');
 
 const HOST = '127.0.0.1';
 const PORT = Number(process.env.SHIBASS_IDE_PORT || 4000);
@@ -34,7 +35,26 @@ function portFree(port) {
   });
 }
 
-function attachLibraryRoutes(req, res) {
+function readBody(req) {
+  return new Promise((resolve) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) {
+        resolve({});
+        return;
+      }
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        resolve({});
+      }
+    });
+  });
+}
+
+async function attachLibraryRoutes(req, res) {
   const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
   if (req.method === 'OPTIONS') {
     send(res, 204, {});
@@ -74,6 +94,18 @@ function attachLibraryRoutes(req, res) {
     || url.pathname === '/api/analyze'
   ) {
     send(res, 200, scanQuality());
+    return;
+  }
+  if (url.pathname === '/api/demucs' && req.method === 'GET') {
+    send(res, 200, getDemucsStatus());
+    return;
+  }
+  if (url.pathname === '/api/demucs' && req.method === 'POST') {
+    send(res, 200, runDemucs(await readBody(req)));
+    return;
+  }
+  if (url.pathname === '/api/demucs/watch' && req.method === 'POST') {
+    send(res, 200, processWatchDir());
     return;
   }
   if (url.pathname === '/api/media/stream' && req.method === 'GET') {
@@ -117,11 +149,7 @@ async function startIfIdle() {
     return null;
   }
   const server = http.createServer((req, res) => {
-    try {
-      attachLibraryRoutes(req, res);
-    } catch (err) {
-      send(res, 500, { error: String(err.message || err) });
-    }
+    attachLibraryRoutes(req, res).catch((err) => send(res, 500, { error: String(err.message || err) }));
   });
   return new Promise((resolve) => {
     server.listen(PORT, HOST, () => {

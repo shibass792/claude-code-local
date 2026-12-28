@@ -125,6 +125,8 @@ foreach ($f in @(
     "START-SOCIAL-STUDIO.cmd",
     "START-OPS.cmd",
     "QUALITY-SCAN.cmd",
+    "DEMUCS.cmd",
+    "sb-demucs.py",
     "START-MIDI-FORGE-DEMUCS.cmd"
   )) {
   $sf = Join-Path $src $f

@@ -84,18 +84,22 @@ Stems go to: `H:\shibass-ai\10_OUTPUTS\stems\test30\`
 
 ## If Forge still skips
 
-MIDI Forge may still log `skipping` until its **music-brain** build reads `SHIBASS_DEMUCS_*`.
-Use the **parallel watcher** (same folder, independent of Forge):
+MIDI Forge (`music_brain`, not in this repo) may still print `skipping` until that process reads `SHIBASS_DEMUCS_*`.
+That log is **not** success. This repo processes the WAV anyway:
+
+1. **Studio API** — `POST http://127.0.0.1:4051/api/demucs` `{ "filePath": "..." }` (`skipped` is always `false`).
+2. **CLI / desktop** — `DEMUCS.cmd`, `node promo-publisher\cli.js demucs file.wav`, Studio button **עיבוד 2 — Demucs**.
+3. **Drop-in** — `sb-demucs.py` at the ShiBass root delegates to `tools\demucs_wav_hook.py`.
+4. **Watcher** — `scripts\watch-midi-export-demucs.ps1` (started by `START-DAILY-LINE.cmd` after `config\demucs.env` exists).
+5. **:8015** — if Full Audio Worker is down, `audio-worker-8015.js` binds idle and accepts `POST /separate`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File H:\shibass-ai\scripts\watch-midi-export-demucs.ps1
 ```
 
-Or double-click `START-MIDI-FORGE-DEMUCS.cmd` (loads env + starts watcher).
+Or double-click `START-MIDI-FORGE-DEMUCS.cmd` (loads env + watcher + idle :8015).
 
-1. **Watcher** — processes every new WAV in `MIDI_EXPORT` via `demucs_wav_hook.py`.
-2. **Audio Worker 8015** — can run Demucs on the same folder if already up.
-3. **Forge env** — restart Forge after loading `config\demucs.env` so it may pick up the venv.
+Unwired status is an **error** plus `scripts\wire-demucs-for-midi-forge.ps1` — never a skip.
 
 ## Pipeline to Social Studio
 

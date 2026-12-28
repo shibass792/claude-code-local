@@ -31,4 +31,7 @@ contextBridge.exposeInMainWorld('api', {
   ingestGuide: (payload) => ipcRenderer.invoke('guides:ingest', payload),
   openPath: (target) => ipcRenderer.invoke('shell:open-path', target),
   scanQuality: (options) => ipcRenderer.invoke('quality:scan', options),
+  demucsStatus: () => ipcRenderer.invoke('demucs:status'),
+  runDemucs: (options) => ipcRenderer.invoke('demucs:run', options),
+  watchDemucs: () => ipcRenderer.invoke('demucs:watch'),
 });

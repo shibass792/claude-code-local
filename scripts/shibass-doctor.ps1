@@ -77,6 +77,10 @@ $paths = @(
   "$Root\.venv-demucs\Scripts\python.exe",
   "$Root\config\demucs.env",
   "$Root\tools\demucs_wav_hook.py",
+  "$Root\sb-demucs.py",
+  "$Root\promo-publisher\modules\demucs-stage.js",
+  "$Root\promo-publisher\audio-worker-8015.js",
+  "$Root\DEMUCS.cmd",
   "$Root\10_OUTPUTS\social",
   "$Root\SHIBASS_BRAIN",
   "$Root\SHIBASS_SHARED_MEMORY",
@@ -111,7 +115,9 @@ if ($portChecks.Count -eq 0) {
     [PSCustomObject]@{ Port = 11434; Name = "Ollama"; Url = "http://127.0.0.1:11434/api/tags" },
     [PSCustomObject]@{ Port = 4000; Name = "AI IDE"; Url = "http://127.0.0.1:4000/api/ops/health" },
     [PSCustomObject]@{ Port = 4050; Name = "Promo Publisher"; Url = "http://127.0.0.1:4050/" },
+    [PSCustomObject]@{ Port = 4051; Name = "Studio API"; Url = "http://127.0.0.1:4051/api/health" },
     [PSCustomObject]@{ Port = 8015; Name = "Audio Worker"; Url = "http://127.0.0.1:8015/" },
+    [PSCustomObject]@{ Port = 8791; Name = "MIDI Forge"; Url = "http://127.0.0.1:8791/" },
     [PSCustomObject]@{ Port = 8765; Name = "Master Server"; Url = "http://127.0.0.1:8765/" },
     [PSCustomObject]@{ Port = 8787; Name = "AI Panel"; Url = "http://127.0.0.1:8787/api/status" },
     [PSCustomObject]@{ Port = 8792; Name = "Memory API"; Url = "http://127.0.0.1:8792/" },
@@ -144,6 +150,6 @@ Write-Host "== Tips ==" -ForegroundColor Magenta
 Write-Host "  - 4050 = Promo Publisher (NOT stem-groove)"
 Write-Host "  - 8765 = Master Server — do NOT bind MIDI stub there (use 8877)"
 Write-Host "  - Check 07_LOGS\port_status.json before ports 8788-8859"
-Write-Host "  - Demucs: scripts\wire-demucs-for-midi-forge.ps1 then START-MIDI-FORGE-DEMUCS.cmd"
+Write-Host "  - Demucs: scripts\wire-demucs-for-midi-forge.ps1 then START-MIDI-FORGE-DEMUCS.cmd / DEMUCS.cmd"
 Write-Host "  - See docs/WIRE_DEMUCS_MIDI_FORGE.md"
 Write-Host ""

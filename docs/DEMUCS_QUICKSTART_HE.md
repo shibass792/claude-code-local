@@ -29,7 +29,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\start-demucs-pipeline.ps1
 | venv | `H:\shibass-ai\.venv-demucs\` |
 | Watcher | `scripts\watch-midi-export-demucs.ps1` |
 
-ה-watcher מריץ Demucs על כל WAV חדש — **גם אם Forge עדיין מדלג**.
+ה-watcher + Studio API (`/api/demucs`) + `sb-demucs.py` מריצים Demucs על כל WAV — **גם אם Forge עדיין מדפיס skip**. skip אינו הצלחה.
 
 ## בדיקה ידנית
 
@@ -47,8 +47,13 @@ powershell -ExecutionPolicy Bypass -File H:\shibass-ai\scripts\watch-social-inbo
 
 ## Audio Worker 8015
 
-אם **Full Audio Worker** כבר רץ על 8015 — אפשר להשאיר אותו במקביל.
-ה-watcher החדש לא תופס את הפורט הזה.
+אם **Full Audio Worker** כבר רץ על 8015 — הוא נשאר. אם הפורט פנוי, `audio-worker-8015.js` נכנס במקומו (ברידג' Demucs חי).
+
+```text
+GET  http://127.0.0.1:4051/api/demucs
+POST http://127.0.0.1:4051/api/demucs   { "filePath": "H:\\...\\test30.wav" }
+H:\shibass-ai\DEMUCS.cmd
+```
 
 ## אבחון
 

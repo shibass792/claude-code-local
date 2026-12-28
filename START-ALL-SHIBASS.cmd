@@ -20,6 +20,9 @@ if not exist "%PP%\node_modules\" (
 echo Starting Studio API on http://127.0.0.1:4051 ...
 start "ShiBass Studio API" /MIN cmd /c "cd /d %PP% && node api-server.js"
 
+echo Starting Demucs audio stage :8015 if Full Audio Worker is down ...
+start "ShiBass Demucs 8015" /MIN cmd /c "cd /d %PP% && node audio-worker-8015.js"
+
 timeout /t 2 /nobreak >nul
 
 echo Starting Social Studio desktop...

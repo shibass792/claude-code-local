@@ -130,6 +130,8 @@ describe('ops honesty + ingest + epk + mcp', () => {
   it('exposes MCP tools and can call sprint_status', async () => {
     assert.ok(TOOLS.some((t) => t.name === 'wave1_list'));
     assert.ok(TOOLS.some((t) => t.name === 'quality_scan'));
+    assert.ok(TOOLS.some((t) => t.name === 'demucs_status'));
+    assert.ok(TOOLS.some((t) => t.name === 'demucs_run'));
     const result = await callTool('sprint_status', {});
     assert.equal(result.success, true);
     assert.equal(result.total, 42);

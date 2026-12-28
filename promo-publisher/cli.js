@@ -31,6 +31,9 @@ async function main(argv) {
       '  node cli.js guides          List guide_he.md',
       '  node cli.js ingest <file>   Local notes → guide_he.md',
       '  node cli.js quality         Live local scan (node --check / py_compile)',
+      '  node cli.js demucs          Demucs audio-stage status (never skip)',
+      '  node cli.js demucs <wav>    Run Demucs on a WAV/MP3',
+      '  node cli.js demucs-watch    Process MIDI_EXPORT once',
     ].join('\n'));
     return 0;
   }
@@ -103,6 +106,23 @@ async function main(argv) {
     const report = scanQuality();
     print(report.log);
     return report.errorCount ? 1 : 0;
+  }
+  if (cmd === 'demucs') {
+    const { getDemucsStatus, runDemucs } = require('./modules/demucs-stage');
+    if (!rest[0]) {
+      const status = getDemucsStatus();
+      print(status.log);
+      return status.wired ? 0 : 1;
+    }
+    const result = runDemucs({ filePath: path.resolve(rest[0]) });
+    print(result.log || result);
+    return result.success ? 0 : 1;
+  }
+  if (cmd === 'demucs-watch') {
+    const { processWatchDir } = require('./modules/demucs-stage');
+    const result = processWatchDir();
+    print(result.log || result);
+    return result.success ? 0 : 1;
   }
   if (cmd === 'ingest') {
     const { ingestFile } = require('./modules/transcriber');

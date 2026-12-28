@@ -217,6 +217,7 @@ function extraAllowedRoots() {
     process.env.USERPROFILE,
     process.env.HOME,
     'H:\\',
+    'H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT',
   ].filter(Boolean);
 }
 

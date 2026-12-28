@@ -113,6 +113,8 @@ function Copy-RepoToTarget {
     "START-SPRINT.cmd",
     "START-OPS.cmd",
     "QUALITY-SCAN.cmd",
+    "DEMUCS.cmd",
+    "sb-demucs.py",
     "SHIBASS-MCP.cmd",
     "START-SOCIAL-STUDIO.cmd",
     "START-MIDI-FORGE-DEMUCS.cmd",

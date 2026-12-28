@@ -63,6 +63,18 @@ function extraTargets() {
       port: 11434,
       health: '/api/tags',
     },
+    {
+      id: 'audio_worker',
+      name: 'Demucs audio stage',
+      port: Number(process.env.SHIBASS_AUDIO_WORKER_PORT || 8015),
+      health: '/health',
+    },
+    {
+      id: 'music_brain',
+      name: 'MIDI Forge / music_brain',
+      port: 8791,
+      health: '/',
+    },
   ];
 }
 

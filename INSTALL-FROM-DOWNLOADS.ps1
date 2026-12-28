@@ -148,6 +148,8 @@ foreach ($f in @(
     "START-DAILY-LINE.cmd",
     "START-OPS.cmd",
     "QUALITY-SCAN.cmd",
+    "DEMUCS.cmd",
+    "sb-demucs.py",
     "START-SOCIAL-STUDIO.cmd",
     "START-MIDI-FORGE-DEMUCS.cmd",
     "FIX-DEMUCS-TORCHCODEC.ps1"

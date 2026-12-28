@@ -21,6 +21,7 @@ const { probeOps, formatOpsLog } = require('./modules/ops-probe');
 const transcriber = require('./modules/transcriber');
 const { scanQuality } = require('./modules/quality-scan');
 const { toFileUrl } = require('./modules/file-url');
+const { getDemucsStatus, runDemucs, processWatchDir } = require('./modules/demucs-stage');
 
 function configureElectronStorage() {
   const userDataPath = path.join(__dirname, '.electron-user-data');
@@ -192,6 +193,9 @@ ipcMain.handle('ads:pick-csv', async () => {
 });
 ipcMain.handle('guides:ingest', async (_event, payload) => transcriber.ingestFile(payload || {}));
 ipcMain.handle('quality:scan', async (_event, options) => scanQuality(options || {}));
+ipcMain.handle('demucs:status', async () => getDemucsStatus());
+ipcMain.handle('demucs:run', async (_event, options) => runDemucs(options || {}));
+ipcMain.handle('demucs:watch', async () => processWatchDir());
 ipcMain.handle('shell:open-path', async (_event, target) => {
   const dest = target || OUTPUT_DIR;
   await shell.openPath(dest);

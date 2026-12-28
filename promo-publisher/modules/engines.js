@@ -5,6 +5,7 @@ const tiktokPublisher = require('./publishers/tiktok');
 const { probeFfmpeg } = require('./render-engine');
 const { probeOllama } = require('./hook-generator');
 const { loadIndex, defaultRoots } = require('./media-library');
+const { getDemucsStatus } = require('./demucs-stage');
 
 /**
  * Live engine health — never returns a static "200 OK" template.
@@ -14,6 +15,7 @@ async function getEnginesStatus() {
   const [ffmpeg, ollama] = await Promise.all([probeFfmpeg(), probeOllama()]);
   const index = loadIndex();
   const mediaRoots = defaultRoots();
+  const demucs = getDemucsStatus();
 
   const engines = {
     ffmpeg: {
@@ -51,6 +53,12 @@ async function getEnginesStatus() {
         : `אין אינדקס — הרץ סריקה (${mediaRoots.length} שורשים זמינים)`,
       roots: mediaRoots,
     },
+    demucs: {
+      ok: demucs.wired,
+      label: 'Demucs audio stage (MIDI Forge WAV)',
+      detail: demucs.message,
+      note: 'WAV is never skipped — unwired returns an error, not a fake OK',
+    },
   };
 
   const ready = Object.values(engines).filter((e) => e.ok).length;
@@ -81,6 +89,7 @@ function formatStatusLog(status) {
     `[STATUS] ${status.statusCode} — ${status.message}`,
     `[POLICY] Instagram = Meta Graph API only. InstaPy/Selenium = disabled.`,
     `[MEDIA] ${status.engines.mediaIndex.detail}`,
+    `[DEMUCS] ${status.engines.demucs.ok ? 'WIRED' : 'UNWIRED'} — ${status.engines.demucs.detail}`,
     `[CHECKED] ${status.checkedAt}`,
   ];
   return lines.join('\n');

@@ -32,6 +32,7 @@ const { getLadder } = require('./modules/ladder');
 const { getWave1, evaluateCsv, evaluateCsvFile } = require('./modules/ads-cpc');
 const { probeOps, formatOpsLog } = require('./modules/ops-probe');
 const { scanQuality } = require('./modules/quality-scan');
+const { getDemucsStatus, runDemucs, processWatchDir, listRecentStems } = require('./modules/demucs-stage');
 const { ROOT, ensureDir, OUTPUT_DIR } = require('./modules/store');
 
 const HOST = process.env.SHIBASS_API_HOST || '127.0.0.1';
@@ -315,6 +316,27 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (pathname === '/api/demucs' && req.method === 'GET') {
+    sendJson(res, 200, getDemucsStatus());
+    return;
+  }
+
+  if (pathname === '/api/demucs' && req.method === 'POST') {
+    const body = await readBody(req);
+    sendJson(res, 200, runDemucs(body));
+    return;
+  }
+
+  if (pathname === '/api/demucs/watch' && req.method === 'POST') {
+    sendJson(res, 200, processWatchDir());
+    return;
+  }
+
+  if (pathname === '/api/demucs/stems' && req.method === 'GET') {
+    sendJson(res, 200, listRecentStems());
+    return;
+  }
+
   sendJson(res, 404, { error: 'not_found', path: pathname });
 }
 
@@ -342,6 +364,10 @@ if (require.main === module) {
     console.log(`ShiBass Studio API  http://${HOST}:${PORT}`);
     console.log(`Health              http://${HOST}:${PORT}/api/health`);
     console.log(`Studio UI           http://${HOST}:${PORT}/`);
+    console.log(`Demucs stage        http://${HOST}:${PORT}/api/demucs`);
+  });
+  require('./audio-worker-8015').startIfIdle().catch((err) => {
+    console.warn(`Demucs :8015 idle bind skipped: ${err.message || err}`);
   });
 }
 

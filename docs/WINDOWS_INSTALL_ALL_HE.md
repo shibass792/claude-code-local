@@ -58,11 +58,19 @@ API בלבד:
 H:\shibass-ai\promo-publisher\START-API.cmd
 ```
 
-Demucs:
+Demucs (עיבוד 2 — WAV לא מדלג):
+
+```text
+H:\shibass-ai\DEMUCS.cmd
+H:\shibass-ai\START-MIDI-FORGE-DEMUCS.cmd
+```
 
 ```powershell
+powershell -ExecutionPolicy Bypass -File H:\shibass-ai\scripts\wire-demucs-for-midi-forge.ps1
 powershell -ExecutionPolicy Bypass -File H:\shibass-ai\scripts\start-demucs-pipeline.ps1
 ```
+
+API: `GET/POST http://127.0.0.1:4051/api/demucs` · אם Full Audio Worker כבוי: `:8015`
 
 סטאק מלא (IDE / Panel / Memory + Studio API):
 
@@ -96,7 +104,7 @@ Test-Path H:\shibass-ai\tools\demucs_wav_hook.py
 | Viral hooks | Ollama אם זמין, אחרת תבניות מסומנות |
 | Instagram publish | Meta Graph בלבד (עם טוקן); בלי טוקן — dry-run מודע |
 | InstaPy / Selenium | **מושבת** (ToS) |
-| Demucs / MIDI Forge | סקריפטים + hooks |
+| Demucs / MIDI Forge | חי: `DEMUCS.cmd` / `POST /api/demucs` / `:8015` אם פנוי — אף פעם לא skip |
 
 ---
 
