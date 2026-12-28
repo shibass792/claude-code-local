@@ -16,6 +16,8 @@ non-obvious when developing on the **Linux Cloud VM**.
 - `setup.sh` and `scripts/doctor.sh` hard-exit on non-`arm64`. Do **not** run
   them on the Linux VM — use `bash scripts/cloud-agent-install.sh` instead
   (also invoked automatically from `.cursor/environment.json`).
+- If `~/.local/mlx-server` exists but has no `bin/pip` (legacy partial venv),
+  the install script deletes and recreates the venv before installing MLX.
 
 ### Non-obvious gotchas
 
