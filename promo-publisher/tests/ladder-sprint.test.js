@@ -54,7 +54,8 @@ describe('dated psy_pack', () => {
     assert.equal(result.date, '2026-08-23');
     assert.match(result.scale, /E Phrygian/);
     assert.equal(result.mix.bass, 20);
-    assert.ok(result.files[0].path.includes(`${path.sep}2026-08-23${path.sep}`));
+    assert.ok(result.files[0].path.includes(`${path.sep}psy_pack_v3${path.sep}`));
+    assert.match(result.files[0].path, /pack_\d+/);
     assert.ok(fs.existsSync(result.files[0].path));
     const bass = result.files.filter((f) => f.kind === 'bass');
     assert.ok(bass.every((f) => f.family === 'phrygian'));

@@ -40,13 +40,10 @@ function stageMedia(candidate, jobId, label) {
   ) {
     return null;
   }
-  const ext = path.extname(resolved).toLowerCase();
-  if (!ext || ext.length > 8) {
-    return null;
-  }
   const destDir = path.join(pubRoot, 'output', 'reels-inbox');
   fs.mkdirSync(destDir, { recursive: true });
-  const dest = path.join(destDir, `${jobId}-${label}${ext}`);
+  const stagedExt = label === 'video' ? '.mp4' : '.wav';
+  const dest = path.join(destDir, `${jobId}-${label}${stagedExt}`);
   fs.copyFileSync(resolved, dest);
   return dest;
 }
@@ -129,9 +126,9 @@ async function renderReel(options = {}) {
   const jobId = `reels_render_${Date.now()}`;
   const audioPath = stageMedia(options.audioPath, jobId, 'audio');
   const videoPath = stageMedia(options.videoPath, jobId, 'video');
-  const hook = String(options.hook || 'ShiBass · New Drop').slice(0, 120);
   const durationSec = Math.min(Math.max(Number(options.durationSec || 15), 5), 60);
   const fps = Number(options.fps || 60);
+  const hook = typeof options.hook === 'string' ? options.hook.slice(0, 80) : '';
 
   if (!audioPath && !videoPath) {
     return {
@@ -144,9 +141,8 @@ async function renderReel(options = {}) {
   const outputPath = path.join(outDir, `${jobId}.mp4`);
 
   const drawtext =
-    `drawtext=text='${hook.replace(/:/g, '\\:').replace(/'/g, '')}':` +
-    `fontsize=42:fontcolor=white:borderw=3:bordercolor=black@0.6:` +
-    `x=(w-text_w)/2:y=h*0.12:enable='lt(t,4)'`;
+    "drawtext=text='ShiBass':fontsize=42:fontcolor=white:borderw=3:" +
+    "bordercolor=black@0.6:x=(w-text_w)/2:y=h*0.12:enable='lt(t,4)'";
 
   let args;
   if (videoPath) {

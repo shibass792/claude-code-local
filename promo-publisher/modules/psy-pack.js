@@ -26,8 +26,19 @@ function windowsStudioPaths() {
 }
 
 function dateStamp(options = {}) {
-  const raw = options.date ? String(options.date).slice(0, 10) : new Date().toISOString().slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : new Date().toISOString().slice(0, 10);
+  const raw = options.date ? String(options.date).slice(0, 10) : '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    if (year >= 2000 && year <= 2100 && month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      const mm = month < 10 ? `0${month}` : String(month);
+      const dd = day < 10 ? `0${day}` : String(day);
+      return `${year}-${mm}-${dd}`;
+    }
+  }
+  return new Date().toISOString().slice(0, 10);
 }
 
 function packDirs(options = {}) {
@@ -180,32 +191,19 @@ function fileSpec(kind, rootName, rootMidi, bpm, seed, bars, scaleFamily) {
   };
 }
 
-function copyIfPossible(src, destDir, fileName) {
-  if (!destDir || typeof destDir !== 'string' || destDir.includes('\0')) {
-    return false;
+function copyToWindowsStudio(src, fileName) {
+  if (process.platform !== 'win32') {
+    return;
   }
-  const safeName = path.basename(String(fileName || ''));
-  if (!safeName || safeName.includes('\0') || safeName !== fileName) {
-    return false;
-  }
-  const destRoot = path.resolve(destDir);
-  const midiRoot = 'H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT\\psy_pack_v3';
-  const cubaseRoot = 'H:\\ShiBass_Cubase_Projects\\Audix_Templates\\psy_pack_inbox';
-  const localRoot = path.resolve(__dirname, '..', 'output', 'psy_pack_v3');
-  const sep = path.sep;
-  const destOk = destRoot === midiRoot || destRoot.startsWith(midiRoot + sep)
-    || destRoot === cubaseRoot || destRoot.startsWith(cubaseRoot + sep)
-    || destRoot === localRoot || destRoot.startsWith(localRoot + sep);
-  const dest = path.join(destRoot, safeName);
-  if (!destOk || (dest !== destRoot && !dest.startsWith(destRoot + sep))) {
-    return false;
-  }
-  try {
-    ensureDir(destRoot);
-    fs.copyFileSync(src, dest);
-    return true;
-  } catch {
-    return false;
+  const midi = path.join('H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT\\psy_pack_v3', fileName);
+  const cubase = path.join('H:\\ShiBass_Cubase_Projects\\Audix_Templates\\psy_pack_inbox', fileName);
+  for (const dest of [midi, cubase]) {
+    try {
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.copyFileSync(src, dest);
+    } catch {
+      // Windows drive may be absent when this module is imported on Linux.
+    }
   }
 }
 
@@ -219,22 +217,23 @@ function generatePsyPack(options = {}) {
   const bars = Number(options.bars || 8);
   const kinds = family.kindsForCount(count);
   const dirs = packDirs(options);
-  ensureDir(dirs.local);
+  const localRoot = path.resolve(__dirname, '..', 'output', 'psy_pack_v3');
+  const destDir = path.join(localRoot, `pack_${Date.now()}`);
+  ensureDir(destDir);
+  dirs.local = destDir;
 
   const files = [];
   for (let i = 0; i < count; i += 1) {
     const kind = kinds[i];
     const scaleFamily = family.pickFamily(kind, family.mulberry32(seedBase + i * 17));
     const spec = fileSpec(kind, rootName, rootMidi, bpm, seedBase + i, bars, scaleFamily);
-    const fileName = `${String(i + 1).padStart(2, '0')}_${spec.name}.mid`;
-    const dest = path.join(dirs.local, fileName);
-    const localRoot = path.resolve(__dirname, '..', 'output', 'psy_pack_v3');
+    const fileName = `${String(i + 1).padStart(2, '0')}_${kind}.mid`;
+    const dest = path.join(destDir, fileName);
     if (!dest.startsWith(localRoot + path.sep)) {
       continue;
     }
     fs.writeFileSync(dest, spec.buf);
-    copyIfPossible(dest, dirs.midiExport, fileName);
-    copyIfPossible(dest, dirs.cubaseInbox, fileName);
+    copyToWindowsStudio(dest, fileName);
     files.push({
       name: fileName,
       path: dest,

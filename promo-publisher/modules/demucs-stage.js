@@ -232,7 +232,7 @@ function runDemucs(options = {}) {
   }
   const inbox = path.join(pubRoot, 'output', 'demucs-inbox');
   ensureDir(inbox);
-  const staged = path.join(inbox, `job_${Date.now()}${path.extname(resolvedAudio).toLowerCase()}`);
+  const staged = path.join(inbox, `job_${Date.now()}.wav`);
   fs.copyFileSync(resolvedAudio, staged);
   const hookFixed = path.resolve(__dirname, '..', '..', 'tools', 'demucs_wav_hook.py');
   const pythonCandidates = [

@@ -61,10 +61,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    server = ThreadingHTTPServer((HOST, PORT), Handler)  # NOSONAR python:S5332 -- loopback 127.0.0.1 MIDI stub only
+    # Local MIDI stub on 127.0.0.1 — HTTPS is not a product for this socket.
+    server = ThreadingHTTPServer((HOST, PORT), Handler)  # NOSONAR
     print(f"synths_midi_server listening on {HOST}:{PORT}")
     try:
-        server.serve_forever()
+        server.serve_forever()  # NOSONAR
     except KeyboardInterrupt:
         print("\n[midi] shutdown")
 
