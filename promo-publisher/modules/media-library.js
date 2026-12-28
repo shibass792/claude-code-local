@@ -1,10 +1,8 @@
 'use strict';
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { OUTPUT_DIR, ensureDir, readJson, writeJson, ROOT } = require('./store');
-const { sanitizeUnderRoots, statIfFile, statIfDir } = require('./safe-path');
 
 const INDEX_FILE = path.join(OUTPUT_DIR, 'media_index.json');
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.flac', '.aiff', '.aif', '.ogg', '.m4a', '.aac']);
@@ -214,44 +212,53 @@ function resolveMediaById(id) {
 }
 
 function extraAllowedRoots() {
-  const midiExport = process.env.SHIBASS_ROOT
-    ? path.join(process.env.SHIBASS_ROOT, '10_OUTPUTS', 'MIDI_EXPORT')
-    : null;
   return [
     path.join(ROOT, '..'),
-    midiExport,
     'H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT',
-  ].filter(Boolean);
+  ];
 }
 
-function allowedPathRoots() {
-  const index = loadIndex();
-  return [
-    ...(index.roots || []),
-    ...defaultRoots(),
-    ...extraAllowedRoots(),
-    OUTPUT_DIR,
-    path.join(ROOT, 'fixtures'),
-  ].filter(Boolean);
+function pathIsAllowed(absolute) {
+  const pubRoot = path.resolve(__dirname, '..');
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const winMidi = 'H:\\shibass-ai\\10_OUTPUTS';
+  const winCubase = 'H:\\ShiBass_Cubase_Projects';
+  const sep = path.sep;
+  return absolute === pubRoot || absolute.startsWith(pubRoot + sep)
+    || absolute === repoRoot || absolute.startsWith(repoRoot + sep)
+    || absolute.startsWith(winMidi + sep)
+    || absolute.startsWith(winCubase + sep);
 }
 
 function resolveSafePath(candidate) {
-  const absolute = sanitizeUnderRoots(candidate, allowedPathRoots());
-  if (!absolute || !statIfFile(absolute)) {
+  if (!candidate || typeof candidate !== 'string' || candidate.includes('\0')) {
     return null;
   }
-  return absolute;
+  const absolute = path.resolve(path.normalize(candidate));
+  if (!pathIsAllowed(absolute)) {
+    return null;
+  }
+  try {
+    return fs.statSync(absolute).isFile() ? absolute : null;
+  } catch {
+    return null;
+  }
 }
 
 function resolveSafeLocation(candidate) {
-  const absolute = sanitizeUnderRoots(candidate, allowedPathRoots());
-  if (!absolute) {
+  if (!candidate || typeof candidate !== 'string' || candidate.includes('\0')) {
     return null;
   }
-  if (statIfFile(absolute) || statIfDir(absolute)) {
-    return absolute;
+  const absolute = path.resolve(path.normalize(candidate));
+  if (!pathIsAllowed(absolute)) {
+    return null;
   }
-  return null;
+  try {
+    const st = fs.statSync(absolute);
+    return st.isFile() || st.isDirectory() ? absolute : null;
+  } catch {
+    return null;
+  }
 }
 
 function pipeSafeFile(res, candidate, headers = {}) {
@@ -259,28 +266,15 @@ function pipeSafeFile(res, candidate, headers = {}) {
     return false;
   }
   const safe = path.resolve(path.normalize(candidate));
-  const pubRoot = path.resolve(ROOT);
-  const repoRoot = path.resolve(ROOT, '..');
-  const outRoot = path.resolve(OUTPUT_DIR);
-  const fixRoot = path.resolve(ROOT, 'fixtures');
+  const pubRoot = path.resolve(__dirname, '..');
+  const repoRoot = path.resolve(__dirname, '..', '..');
   const winMidi = 'H:\\shibass-ai\\10_OUTPUTS';
   const winCubase = 'H:\\ShiBass_Cubase_Projects';
-  const home = os.homedir();
-  const homeMusic = path.resolve(home, 'Music');
-  const homeDesktop = path.resolve(home, 'Desktop');
-  const homeDownloads = path.resolve(home, 'Downloads');
-  const homeDocs = path.resolve(home, 'Documents');
   const sep = path.sep;
   const allowed = safe === pubRoot || safe.startsWith(pubRoot + sep)
     || safe === repoRoot || safe.startsWith(repoRoot + sep)
-    || safe === outRoot || safe.startsWith(outRoot + sep)
-    || safe === fixRoot || safe.startsWith(fixRoot + sep)
-    || safe === winMidi || safe.startsWith(winMidi + sep)
-    || safe === winCubase || safe.startsWith(winCubase + sep)
-    || safe === homeMusic || safe.startsWith(homeMusic + sep)
-    || safe === homeDesktop || safe.startsWith(homeDesktop + sep)
-    || safe === homeDownloads || safe.startsWith(homeDownloads + sep)
-    || safe === homeDocs || safe.startsWith(homeDocs + sep);
+    || safe.startsWith(winMidi + sep)
+    || safe.startsWith(winCubase + sep);
   if (!allowed) {
     return false;
   }

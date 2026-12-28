@@ -2,7 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { ensureDir, writeJson, readJson, OUTPUT_DIR, ROOT } = require('./store');
+const { ensureDir, writeJson, readJson, OUTPUT_DIR } = require('./store');
 
 const GUIDES_DIR = path.join(OUTPUT_DIR, 'guides');
 const INDEX_FILE = path.join(GUIDES_DIR, 'index.json');
@@ -107,8 +107,8 @@ function ingestFile({ filePath, title } = {}) {
     return { success: false, error: 'filePath required' };
   }
   const abs = path.resolve(path.normalize(filePath));
-  const outRoot = path.resolve(OUTPUT_DIR);
-  const pubRoot = path.resolve(ROOT);
+  const pubRoot = path.resolve(__dirname, '..');
+  const outRoot = path.resolve(__dirname, '..', 'output');
   const sep = path.sep;
   if (!(abs.startsWith(outRoot + sep) || abs.startsWith(pubRoot + sep))) {
     return {
@@ -139,10 +139,19 @@ function ingestFile({ filePath, title } = {}) {
 
 function readGuide(id) {
   const item = (loadIndex().items || []).find((g) => g.id === id || g.file === id);
-  if (!item || !fs.existsSync(item.path)) {
+  if (!item || !item.path) {
     return null;
   }
-  return { ...item, content: fs.readFileSync(item.path, 'utf8') };
+  const abs = path.resolve(item.path);
+  const guides = path.resolve(__dirname, '..', 'output', 'guides');
+  if (!abs.startsWith(guides + path.sep)) {
+    return null;
+  }
+  try {
+    return { ...item, content: fs.readFileSync(abs, 'utf8') };
+  } catch {
+    return null;
+  }
 }
 
 module.exports = {

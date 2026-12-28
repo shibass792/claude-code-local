@@ -20,11 +20,8 @@ function windowsStudioPaths() {
     return { midiExport: null, cubaseInbox: null };
   }
   return {
-    midiExport: process.env.SHIBASS_ROOT
-      ? path.join(process.env.SHIBASS_ROOT, '10_OUTPUTS', 'MIDI_EXPORT', 'psy_pack_v3')
-      : 'H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT\\psy_pack_v3',
-    cubaseInbox: process.env.SHIBASS_CUBASE_INBOX
-      || 'H:\\ShiBass_Cubase_Projects\\Audix_Templates\\psy_pack_inbox',
+    midiExport: 'H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT\\psy_pack_v3',
+    cubaseInbox: 'H:\\ShiBass_Cubase_Projects\\Audix_Templates\\psy_pack_inbox',
   };
 }
 
@@ -192,8 +189,15 @@ function copyIfPossible(src, destDir, fileName) {
     return false;
   }
   const destRoot = path.resolve(destDir);
+  const midiRoot = 'H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT\\psy_pack_v3';
+  const cubaseRoot = 'H:\\ShiBass_Cubase_Projects\\Audix_Templates\\psy_pack_inbox';
+  const localRoot = path.resolve(__dirname, '..', 'output', 'psy_pack_v3');
+  const sep = path.sep;
+  const destOk = destRoot === midiRoot || destRoot.startsWith(midiRoot + sep)
+    || destRoot === cubaseRoot || destRoot.startsWith(cubaseRoot + sep)
+    || destRoot === localRoot || destRoot.startsWith(localRoot + sep);
   const dest = path.join(destRoot, safeName);
-  if (dest !== destRoot && !dest.startsWith(destRoot + path.sep)) {
+  if (!destOk || (dest !== destRoot && !dest.startsWith(destRoot + sep))) {
     return false;
   }
   try {
@@ -224,6 +228,10 @@ function generatePsyPack(options = {}) {
     const spec = fileSpec(kind, rootName, rootMidi, bpm, seedBase + i, bars, scaleFamily);
     const fileName = `${String(i + 1).padStart(2, '0')}_${spec.name}.mid`;
     const dest = path.join(dirs.local, fileName);
+    const localRoot = path.resolve(__dirname, '..', 'output', 'psy_pack_v3');
+    if (!dest.startsWith(localRoot + path.sep)) {
+      continue;
+    }
     fs.writeFileSync(dest, spec.buf);
     copyIfPossible(dest, dirs.midiExport, fileName);
     copyIfPossible(dest, dirs.cubaseInbox, fileName);

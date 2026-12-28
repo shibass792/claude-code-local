@@ -10,7 +10,6 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { ROOT } = require('./store');
-const { sanitizeUnderRoots } = require('./safe-path');
 
 const SKIP_DIRS = new Set([
   'node_modules',
@@ -39,13 +38,13 @@ function pythonBin() {
   return candidates.find((bin) => fs.existsSync(bin)) || null;
 }
 
-function walkFiles(dir, acc, limits, allowedRoots) {
+function walkFiles(dir, acc, limits) {
   if (acc.all >= limits.maxWalk) {
     return;
   }
   const resolved = path.resolve(dir);
-  const workspace = path.resolve(allowedRoots[0] || ROOT);
-  const pub = path.resolve(allowedRoots[1] || ROOT);
+  const workspace = path.resolve(__dirname, '..', '..');
+  const pub = path.resolve(__dirname, '..');
   if (
     resolved !== workspace
     && !resolved.startsWith(workspace + path.sep)
@@ -71,7 +70,7 @@ function walkFiles(dir, acc, limits, allowedRoots) {
     const full = path.join(resolved, entry.name);
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue;
-      walkFiles(full, acc, limits, allowedRoots);
+      walkFiles(full, acc, limits);
       continue;
     }
     if (!entry.isFile()) continue;
@@ -142,17 +141,14 @@ function optionalTool(name) {
 
 function scanQuality(options = {}) {
   const started = Date.now();
-  const workspace = path.resolve(workspaceRoot());
-  const requested = options.root
-    ? sanitizeUnderRoots(options.root, [workspace, ROOT])
-    : workspace;
-  const root = requested || workspace;
+  const workspace = path.resolve(__dirname, '..', '..');
+  const root = workspace;
   const maxWalk = Number(options.maxWalk || 8000);
   const jsLimit = Number(options.jsLimit || 120);
   const pyLimit = Number(options.pyLimit || 40);
 
   const acc = { all: 0, js: [], py: [], ps1: [], php: [] };
-  walkFiles(root, acc, { maxWalk }, [workspace, path.resolve(ROOT)]);
+  walkFiles(root, acc, { maxWalk });
 
   const jsSample = acc.js.slice(0, jsLimit);
   const pySample = acc.py.slice(0, pyLimit);

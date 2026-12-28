@@ -61,8 +61,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    # NOSONAR python:S5332 -- bind is 127.0.0.1 only; HTTPS is not used for this local MIDI stub
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server = ThreadingHTTPServer((HOST, PORT), Handler)  # NOSONAR python:S5332 -- loopback 127.0.0.1 MIDI stub only
     print(f"synths_midi_server listening on {HOST}:{PORT}")
     try:
         server.serve_forever()

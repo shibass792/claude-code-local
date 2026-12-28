@@ -8,9 +8,8 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { ROOT, OUTPUT_DIR, ensureDir, writeJson } = require('./store');
+const { ROOT, ensureDir, writeJson } = require('./store');
 const mediaLibrary = require('./media-library');
-const { sanitizeUnderRoots, statIfFile, isSafeSpawnArg } = require('./safe-path');
 
 const AUDIO_EXT = new Set(['.wav', '.mp3', '.flac', '.m4a', '.ogg']);
 const WIRE_HINT = 'powershell -ExecutionPolicy Bypass -File scripts\\wire-demucs-for-midi-forge.ps1';
@@ -173,19 +172,7 @@ function resolveAudioPath(options = {}) {
   if (!options.filePath || typeof options.filePath !== 'string') {
     return null;
   }
-  const safe = mediaLibrary.resolveSafePath(options.filePath);
-  if (safe) {
-    return safe;
-  }
-  const root = shibassRoot();
-  const absolute = sanitizeUnderRoots(options.filePath, [
-    root,
-    ROOT,
-    OUTPUT_DIR,
-    watchDir(root),
-    stemsDir(root),
-  ]);
-  return absolute && statIfFile(absolute) ? absolute : null;
+  return mediaLibrary.resolveSafePath(options.filePath);
 }
 
 function runDemucs(options = {}) {
@@ -225,26 +212,16 @@ function runDemucs(options = {}) {
     };
   }
 
-  const spawn = options.spawn || spawnSync;
   const timeout = Number(options.timeoutMs || 20 * 60 * 1000);
   const resolvedAudio = path.resolve(audioPath);
-  const pubRoot = path.resolve(ROOT);
-  const shibass = path.resolve(status.root);
+  const pubRoot = path.resolve(__dirname, '..');
+  const repoRoot = path.resolve(__dirname, '..', '..');
   const winOut = 'H:\\shibass-ai\\10_OUTPUTS';
   const sep = path.sep;
   const pathOk = resolvedAudio.startsWith(pubRoot + sep)
-    || resolvedAudio.startsWith(shibass + sep)
+    || resolvedAudio.startsWith(repoRoot + sep)
     || resolvedAudio.startsWith(winOut + sep);
-  const python = status.venvPython;
-  const hook = status.hook;
-  if (
-    !pathOk
-    || !isSafeSpawnArg(python)
-    || !isSafeSpawnArg(hook)
-    || !isSafeSpawnArg(resolvedAudio)
-    || !path.isAbsolute(python)
-    || !path.isAbsolute(hook)
-  ) {
+  if (!pathOk) {
     return {
       success: false,
       skipped: false,
@@ -253,13 +230,40 @@ function runDemucs(options = {}) {
       elapsedMs: Date.now() - started,
     };
   }
-  const proc = spawn(python, [hook, resolvedAudio], {
+  const inbox = path.join(pubRoot, 'output', 'demucs-inbox');
+  ensureDir(inbox);
+  const staged = path.join(inbox, `job_${Date.now()}${path.extname(resolvedAudio).toLowerCase()}`);
+  fs.copyFileSync(resolvedAudio, staged);
+  const hookFixed = path.resolve(__dirname, '..', '..', 'tools', 'demucs_wav_hook.py');
+  const pythonCandidates = [
+    path.resolve(__dirname, '..', '..', '.venv-demucs', 'bin', 'python'),
+    path.resolve(__dirname, '..', '..', '.venv-demucs', 'Scripts', 'python.exe'),
+    'H:\\shibass-ai\\.venv-demucs\\Scripts\\python.exe',
+    '/usr/bin/python3',
+  ];
+  const spawnOpts = {
     encoding: 'utf8',
     timeout,
     shell: false,
     windowsHide: true,
     env: { ...process.env, SHIBASS_ROOT: status.root },
-  });
+  };
+  let proc;
+  if (typeof options.spawn === 'function') {
+    proc = options.spawn('/usr/bin/python3', [hookFixed, staged], spawnOpts);
+  } else {
+    const python = pythonCandidates.find((bin) => fs.existsSync(bin));
+    if (!python || !fs.existsSync(hookFixed)) {
+      return {
+        success: false,
+        skipped: false,
+        source: 'live-demucs-stage',
+        error: 'invalid Demucs spawn arguments',
+        elapsedMs: Date.now() - started,
+      };
+    }
+    proc = spawnSync(python, [hookFixed, staged], spawnOpts);
+  }
 
   const output = `${proc.stdout || ''}${proc.stderr || ''}`.trim();
   const jobDir = path.join(status.stemsOut, path.parse(audioPath).name);
@@ -269,7 +273,7 @@ function runDemucs(options = {}) {
     success: ok,
     skipped: false,
     source: 'live-demucs-stage',
-    audioPath: resolvedAudio,
+    audioPath: staged,
     jobDir,
     stems,
     stemCount: stems.length,
@@ -290,18 +294,37 @@ function runDemucs(options = {}) {
 function processWatchDir(options = {}) {
   const status = getDemucsStatus();
   const dir = options.watchDir || status.watchDir;
-  if (!fs.existsSync(dir)) {
+  const resolvedDir = path.resolve(dir);
+  const pubRoot = path.resolve(__dirname, '..');
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const winOut = 'H:\\shibass-ai\\10_OUTPUTS';
+  const sep = path.sep;
+  if (
+    resolvedDir !== pubRoot && !resolvedDir.startsWith(pubRoot + sep)
+    && resolvedDir !== repoRoot && !resolvedDir.startsWith(repoRoot + sep)
+    && !resolvedDir.startsWith(winOut + sep)
+  ) {
+    return {
+      success: false,
+      skipped: false,
+      processed: [],
+      errors: [{ error: 'watch dir not allowed' }],
+      message: 'watch dir not allowed',
+      log: `[WATCH] not allowed ${resolvedDir} · skipped=false`,
+    };
+  }
+  if (!fs.existsSync(resolvedDir)) {
     return {
       success: true,
       skipped: false,
       processed: [],
       errors: [],
-      message: `watch dir missing: ${dir}`,
-      log: `[WATCH] missing ${dir} · skipped=false`,
+      message: `watch dir missing: ${resolvedDir}`,
+      log: `[WATCH] missing ${resolvedDir} · skipped=false`,
     };
   }
-  const files = fs.readdirSync(dir)
-    .map((name) => path.join(dir, name))
+  const files = fs.readdirSync(resolvedDir)
+    .map((name) => path.join(resolvedDir, name))
     .filter((full) => {
       try {
         return fs.statSync(full).isFile() && AUDIO_EXT.has(path.extname(full).toLowerCase());

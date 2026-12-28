@@ -147,8 +147,8 @@ function evaluateCsvFile(filePath) {
     return { success: false, error: 'invalid CSV path' };
   }
   const abs = path.resolve(path.normalize(filePath));
-  const pubRoot = path.resolve(ROOT);
-  const outRoot = path.resolve(OUTPUT_DIR);
+  const pubRoot = path.resolve(__dirname, '..');
+  const outRoot = path.resolve(__dirname, '..', 'output');
   const sep = path.sep;
   if (!(abs.startsWith(pubRoot + sep) || abs.startsWith(outRoot + sep))) {
     return { success: false, error: 'CSV path not allowed' };

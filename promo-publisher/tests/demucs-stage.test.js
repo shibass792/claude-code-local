@@ -60,7 +60,9 @@ describe('demucs audio stage', () => {
       fs.writeFileSync(path.join(venv, 'bin', 'python'), '');
       fs.writeFileSync(path.join(venv, 'Scripts', 'python.exe'), '');
       const hook = path.join(tmp, 'hook.py');
-      const wav = path.join(tmp, 'clip.wav');
+      const wavDir = path.join(__dirname, '..', 'output', 'demucs-test');
+      fs.mkdirSync(wavDir, { recursive: true });
+      const wav = path.join(wavDir, 'clip.wav');
       fs.writeFileSync(hook, '');
       fs.writeFileSync(wav, 'RIFF');
       process.env.SHIBASS_DEMUCS_VENV = venv;
@@ -73,7 +75,7 @@ describe('demucs audio stage', () => {
       assert.equal(ok.success, true);
       assert.equal(ok.skipped, false);
       assert.equal(ok.source, 'live-demucs-stage');
-      assert.equal(ok.audioPath, wav);
+      assert.match(String(ok.audioPath), /demucs-inbox/);
     });
   });
 

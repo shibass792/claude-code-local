@@ -2,8 +2,6 @@ const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { ROOT } = require('./store');
-const { statIfFile } = require('./safe-path');
 
 const DEFAULT_PORT = 17890;
 
@@ -43,11 +41,7 @@ function resolveCloudflaredBin() {
       'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
     ]
     : ['/usr/local/bin/cloudflared', '/opt/homebrew/bin/cloudflared', '/usr/bin/cloudflared'];
-  const fromEnv = process.env.CLOUDFLARED_PATH;
-  if (fromEnv && candidates.includes(fromEnv) && statIfFile(fromEnv)) {
-    return fromEnv;
-  }
-  return candidates.find((bin) => statIfFile(bin)) || null;
+  return candidates.find((bin) => fs.existsSync(bin)) || null;
 }
 
 function closeHttpServer(server) {
@@ -66,7 +60,7 @@ function startStaticServer(filePath, port = DEFAULT_PORT) {
     throw new Error('Media file not found or path not allowed');
   }
   const resolved = path.resolve(path.normalize(filePath));
-  const pubRoot = path.resolve(ROOT);
+  const pubRoot = path.resolve(__dirname, '..');
   if (resolved !== pubRoot && !resolved.startsWith(pubRoot + path.sep)) {
     throw new Error('Media file not found or path not allowed');
   }

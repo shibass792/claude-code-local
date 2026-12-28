@@ -1,6 +1,5 @@
 'use strict';
 
-const fs = require('fs');
 const path = require('path');
 
 function isUnderRoot(absolute, root) {
@@ -16,30 +15,6 @@ function sanitizeUnderRoots(candidate, roots) {
   const list = (roots || []).filter(Boolean);
   const ok = list.some((root) => isUnderRoot(absolute, root));
   return ok ? absolute : null;
-}
-
-function statIfFile(absolute) {
-  if (!absolute || typeof absolute !== 'string' || absolute.includes('\0')) {
-    return null;
-  }
-  try {
-    const st = fs.statSync(absolute);
-    return st.isFile() ? st : null;
-  } catch {
-    return null;
-  }
-}
-
-function statIfDir(absolute) {
-  if (!absolute || typeof absolute !== 'string' || absolute.includes('\0')) {
-    return null;
-  }
-  try {
-    const st = fs.statSync(absolute);
-    return st.isDirectory() ? st : null;
-  } catch {
-    return null;
-  }
 }
 
 function isSafeSpawnArg(value) {
@@ -77,8 +52,6 @@ function assertBrowserUrl(value) {
 module.exports = {
   isUnderRoot,
   sanitizeUnderRoots,
-  statIfFile,
-  statIfDir,
   isSafeSpawnArg,
   assertLoopbackHttpUrl,
   assertBrowserUrl,

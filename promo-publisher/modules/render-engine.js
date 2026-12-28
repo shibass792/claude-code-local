@@ -4,31 +4,57 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { OUTPUT_DIR, ensureDir } = require('./store');
-const { resolveSafePath } = require('./media-library');
-const { isSafeSpawnArg } = require('./safe-path');
 
 function whichBinary(name) {
-  if (name !== 'ffmpeg' && name !== 'ffprobe') {
+  const ffmpeg = [
+    '/usr/bin/ffmpeg',
+    '/usr/local/bin/ffmpeg',
+    '/opt/homebrew/bin/ffmpeg',
+    'C:\\ffmpeg\\bin\\ffmpeg.exe',
+    'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe',
+  ];
+  const ffprobe = [
+    '/usr/bin/ffprobe',
+    '/usr/local/bin/ffprobe',
+    '/opt/homebrew/bin/ffprobe',
+    'C:\\ffmpeg\\bin\\ffprobe.exe',
+    'C:\\Program Files\\ffmpeg\\bin\\ffprobe.exe',
+  ];
+  const known = name === 'ffmpeg' ? ffmpeg : name === 'ffprobe' ? ffprobe : [];
+  return known.find((bin) => fs.existsSync(bin)) || null;
+}
+
+function stageMedia(candidate, jobId, label) {
+  if (!candidate || typeof candidate !== 'string' || candidate.includes('\0')) {
     return null;
   }
-  const known = [
-    `/usr/bin/${name}`,
-    `/usr/local/bin/${name}`,
-    `/opt/homebrew/bin/${name}`,
-    `C:\\ffmpeg\\bin\\${name}.exe`,
-    `C:\\Program Files\\ffmpeg\\bin\\${name}.exe`,
-  ];
-  const fromEnv = process.env[`${name.toUpperCase()}_PATH`];
-  if (fromEnv && known.includes(fromEnv) && fs.existsSync(fromEnv)) {
-    return fromEnv;
+  const resolved = path.resolve(path.normalize(candidate));
+  const pubRoot = path.resolve(__dirname, '..');
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const winMidi = 'H:\\shibass-ai\\10_OUTPUTS';
+  const sep = path.sep;
+  if (
+    !resolved.startsWith(pubRoot + sep)
+    && !resolved.startsWith(repoRoot + sep)
+    && !resolved.startsWith(winMidi + sep)
+  ) {
+    return null;
   }
-  return known.find((bin) => fs.existsSync(bin)) || null;
+  const ext = path.extname(resolved).toLowerCase();
+  if (!ext || ext.length > 8) {
+    return null;
+  }
+  const destDir = path.join(pubRoot, 'output', 'reels-inbox');
+  fs.mkdirSync(destDir, { recursive: true });
+  const dest = path.join(destDir, `${jobId}-${label}${ext}`);
+  fs.copyFileSync(resolved, dest);
+  return dest;
 }
 
 function runCommand(bin, args, { timeoutMs = 5 * 60 * 1000 } = {}) {
   return new Promise((resolve) => {
     const argv = Array.isArray(args) ? args.map(String) : [];
-    if (!bin || !path.isAbsolute(bin) || !isSafeSpawnArg(bin) || argv.some((arg) => arg.includes('\0'))) {
+    if (!bin || !path.isAbsolute(bin) || argv.some((arg) => arg.includes('\0'))) {
       resolve({ ok: false, code: null, stdout: '', stderr: 'invalid spawn arguments' });
       return;
     }
@@ -100,8 +126,9 @@ async function renderReel(options = {}) {
     };
   }
 
-  const audioPath = resolveSafePath(options.audioPath) || null;
-  const videoPath = resolveSafePath(options.videoPath) || null;
+  const jobId = `reels_render_${Date.now()}`;
+  const audioPath = stageMedia(options.audioPath, jobId, 'audio');
+  const videoPath = stageMedia(options.videoPath, jobId, 'video');
   const hook = String(options.hook || 'ShiBass · New Drop').slice(0, 120);
   const durationSec = Math.min(Math.max(Number(options.durationSec || 15), 5), 60);
   const fps = Number(options.fps || 60);
@@ -112,8 +139,6 @@ async function renderReel(options = {}) {
       error: 'נדרש audioPath או videoPath בתוך שורשי המדיה המאונדקסים',
     };
   }
-
-  const jobId = `reels_render_${Date.now()}`;
   const outDir = path.join(OUTPUT_DIR, 'reels');
   ensureDir(outDir);
   const outputPath = path.join(outDir, `${jobId}.mp4`);

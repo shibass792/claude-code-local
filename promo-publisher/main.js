@@ -10,7 +10,6 @@ const renderEngine = require('./modules/render-engine');
 const hookGenerator = require('./modules/hook-generator');
 const engines = require('./modules/engines');
 const { createCampaignFromRender } = require('./modules/campaign-factory');
-const { OUTPUT_DIR, ROOT } = require('./modules/store');
 const { generatePsyPack } = require('./modules/psy-pack');
 const { buildProducerPack } = require('./modules/producer-pack');
 const { buildEpk } = require('./modules/epk');
@@ -205,23 +204,12 @@ ipcMain.handle('demucs:status', async () => getDemucsStatus());
 ipcMain.handle('demucs:run', async (_event, options) => runDemucs(options || {}));
 ipcMain.handle('demucs:watch', async () => processWatchDir());
 ipcMain.handle('shell:open-path', async (_event, target) => {
-  const candidate = target || OUTPUT_DIR;
-  if (typeof candidate !== 'string' || candidate.includes('\0')) {
-    return false;
-  }
-  const dest = path.resolve(path.normalize(candidate));
-  const pubRoot = path.resolve(ROOT);
-  const outRoot = path.resolve(OUTPUT_DIR);
-  const repoRoot = path.resolve(ROOT, '..');
-  const sep = path.sep;
-  const allowed = dest === pubRoot || dest.startsWith(pubRoot + sep)
-    || dest === outRoot || dest.startsWith(outRoot + sep)
-    || dest === repoRoot || dest.startsWith(repoRoot + sep)
-    || dest.startsWith('H:\\shibass-ai\\')
-    || dest.startsWith('H:\\ShiBass_Cubase_Projects\\');
-  if (!allowed) {
-    return false;
-  }
+  const key = String(target || 'output');
+  const dest = key === 'midi'
+    ? 'H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT'
+    : key === 'cubase'
+      ? 'H:\\ShiBass_Cubase_Projects'
+      : path.resolve(__dirname, 'output');
   await shell.openPath(dest);
   return true;
 });
