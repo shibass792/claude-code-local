@@ -41,6 +41,17 @@ describe("json store", () => {
     assert.equal(store.read().length, 25);
   });
 
+  test("separate store instances do not overwrite each other", async () => {
+    const file = path.join(dir, "shared.json");
+    const first = new JsonStore(file, []);
+    const second = new JsonStore(file, []);
+    await Promise.all([
+      first.update((items) => [...items, "a"]),
+      second.update((items) => [...items, "b"]),
+    ]);
+    assert.deepEqual(first.read().sort(), ["a", "b"]);
+  });
+
   test("a throwing mutator does not stall the queue", async () => {
     const store = new JsonStore(path.join(dir, "q.json"), []);
     await store.update((items) => [...items, "a"]);

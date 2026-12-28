@@ -98,6 +98,15 @@ describe("local media server", () => {
     });
   });
 
+  test("range continuations do not spend the request budget", async () => {
+    await withServer({ maxRequests: 1 }, async ({ url }) => {
+      assert.equal((await fetch(url, { headers: { range: "bytes=0-99" } })).status, 206);
+      assert.equal((await fetch(url, { headers: { range: "bytes=100-199" } })).status, 206);
+      assert.equal((await fetch(url, { headers: { range: "bytes=200-299" } })).status, 206);
+      assert.equal((await fetch(url)).status, 404);
+    });
+  });
+
   test("an expired window stops serving", async () => {
     await withServer({ lifetimeMs: -1 }, async ({ url }) => {
       assert.equal((await fetch(url)).status, 404);

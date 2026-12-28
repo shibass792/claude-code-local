@@ -297,8 +297,10 @@ function selectedPlatforms() {
 function updateGate() {
   const gate = el("gate");
   const approve = el("btn-approve");
+  const schedule = el("btn-schedule");
   if (!state.current) {
     approve.disabled = true;
+    schedule.disabled = true;
     return;
   }
 
@@ -315,10 +317,12 @@ function updateGate() {
     gate.className = "gate is-ready";
     gate.textContent = `מוכן לפרסום ל: ${platforms.join(", ")}`;
     approve.disabled = false;
+    schedule.disabled = false;
   } else {
     gate.className = "gate";
     gate.textContent = blockers.join(" · ");
     approve.disabled = true;
+    schedule.disabled = true;
   }
 
   el("watch-fill").style.width = `${Math.round(watched * 100)}%`;
@@ -794,6 +798,11 @@ function wire() {
     await loadQueue();
   });
   el("btn-schedule").addEventListener("click", async () => {
+    if (!state.current) return;
+    if (state.watchedFraction < state.minWatched || selectedPlatforms().length === 0) {
+      updateGate();
+      return toast(el("gate").textContent, "error");
+    }
     const suggestion = await guard(api.schedule.suggest());
     const slot = suggestion?.plan?.find((entry) => entry.campaignId === state.current?.id);
     const publishAt = slot?.publishAt || new Date(Date.now() + 3600000).toISOString();
@@ -802,10 +811,13 @@ function wire() {
 
   const persistContent = () => {
     if (!state.current) return;
+    const campaignId = state.current.id;
     api.campaign
-      .saveContent(state.current.id, { content: currentContent(), platforms: selectedPlatforms() })
+      .saveContent(campaignId, { content: currentContent(), platforms: selectedPlatforms() })
       .then((updated) => {
-        if (updated) state.current = { ...state.current, ...updated, renders: state.current.renders };
+        if (updated && state.current?.id === campaignId) {
+          state.current = { ...state.current, ...updated, renders: state.current.renders };
+        }
       })
       .catch((err) => toast(err.message, "error"));
   };

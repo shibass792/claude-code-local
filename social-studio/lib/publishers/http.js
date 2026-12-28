@@ -15,6 +15,23 @@ class ApiError extends Error {
   }
 }
 
+const SECRET_QUERY = /token|secret|password|authorization|credential/i;
+
+function redactUrl(url) {
+  try {
+    const parsed = new URL(String(url));
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (SECRET_QUERY.test(key)) parsed.searchParams.set(key, "REDACTED");
+    }
+    return parsed.toString();
+  } catch {
+    return String(url).replace(
+      /([?&][^=]*(?:token|secret|password|authorization|credential)[^=]*=)[^&]*/gi,
+      "$1REDACTED"
+    );
+  }
+}
+
 function describe(data, status) {
   if (data && typeof data === "object") {
     const graph = data.error;
@@ -98,11 +115,11 @@ async function requestJson(
     }
 
     const backoff = 1000 * 2 ** attempt;
-    if (logger) logger.warn(`${method} ${url} failed (${lastError.message}); retrying in ${backoff}ms`);
+    if (logger) logger.warn(`${method} ${redactUrl(url)} failed (${lastError.message}); retrying in ${backoff}ms`);
     await sleep(backoff);
   }
 
   throw lastError;
 }
 
-module.exports = { requestJson, ApiError, RETRYABLE_STATUS };
+module.exports = { requestJson, ApiError, RETRYABLE_STATUS, redactUrl };

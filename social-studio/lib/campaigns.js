@@ -191,13 +191,15 @@ class CampaignQueue {
    * an audit event so the history still explains how the campaign changed.
    */
   patch(id, fields = {}, { actor = "user", note = "" } = {}) {
-    const forbidden = ["status", "approval", "history", "id"];
+    const allowed = new Set(["templateId", "source", "renderError", "analysis", "inspiration", "title"]);
+    const approvalSensitive = new Set(["templateId", "source"]);
     return this.#mutate(id, (campaign) => {
       for (const key of Object.keys(fields)) {
-        if (forbidden.includes(key)) {
+        if (!allowed.has(key)) {
           throw new ApprovalError(`patch() cannot change ${key}`, "FORBIDDEN_FIELD");
         }
       }
+      const touchesApproval = Object.keys(fields).some((key) => approvalSensitive.has(key));
       Object.assign(campaign, fields);
       campaign.history.push({
         at: this.clock().toISOString(),
@@ -205,6 +207,12 @@ class CampaignQueue {
         actor,
         note: note || `updated ${Object.keys(fields).join(", ")}`,
       });
+      if (
+        touchesApproval &&
+        (campaign.status === STATUS.APPROVED || campaign.status === STATUS.SCHEDULED)
+      ) {
+        revokeApproval(campaign, this.clock, actor, "approved fields changed - approval revoked");
+      }
       return campaign;
     });
   }
@@ -302,7 +310,7 @@ class CampaignQueue {
         watchedFraction: campaign.preview?.watchedFraction || 0,
         platforms: nextPlatforms,
         // Snapshot of exactly what was signed off, checked again before upload.
-        contentFingerprint: fingerprintContent(nextContent, nextPlatforms),
+        contentFingerprint: fingerprintContent(nextContent, nextPlatforms, campaign.renders),
       };
       campaign.schedule = scheduleAt ? { publishAt: new Date(scheduleAt).toISOString() } : null;
       campaign.history.push({ at, from: campaign.status, to, actor, note: note || "approved by human" });
@@ -353,7 +361,7 @@ class CampaignQueue {
       throw new ApprovalError(`Refusing to publish ${campaign.id}: no target platform`, "NO_PLATFORM");
     }
     const expected = campaign.approval.contentFingerprint;
-    const actual = fingerprintContent(campaign.content, campaign.platforms);
+    const actual = fingerprintContent(campaign.content, campaign.platforms, campaign.renders);
     if (expected && expected !== actual) {
       throw new ApprovalError(
         `Refusing to publish ${campaign.id}: content changed after approval`,
@@ -380,7 +388,7 @@ class CampaignQueue {
 
   attachRenders(id, renders, { actor = "render" } = {}) {
     return this.#mutate(id, (campaign) => {
-      campaign.renders = renders.map((r) => ({
+      const next = renders.map((r) => ({
         format: r.format,
         file: r.file,
         relativeFile: r.relativeFile || path.basename(r.file),
@@ -390,6 +398,8 @@ class CampaignQueue {
         encoder: r.encoder,
         renderMs: r.renderMs,
       }));
+      const changed = renderKey(campaign.renders) !== renderKey(next);
+      campaign.renders = next;
       // Audit event rather than a transition, so the status path stays readable.
       campaign.history.push({
         at: this.clock().toISOString(),
@@ -397,6 +407,12 @@ class CampaignQueue {
         actor,
         note: `attached ${renders.length} render(s)`,
       });
+      if (
+        changed &&
+        (campaign.status === STATUS.APPROVED || campaign.status === STATUS.SCHEDULED)
+      ) {
+        revokeApproval(campaign, this.clock, actor, "render replaced after approval - approval revoked");
+      }
       return campaign;
     });
   }
@@ -411,12 +427,33 @@ class CampaignQueue {
   }
 }
 
-function fingerprintContent(content, platforms) {
+function renderKey(renders) {
+  return [...(renders || [])]
+    .map((render) => `${render.format || ""}:${render.relativeFile || render.file || ""}`)
+    .sort((a, b) => a.localeCompare(b))
+    .join("|");
+}
+
+function revokeApproval(campaign, clock, actor, note) {
+  campaign.history.push({
+    at: clock().toISOString(),
+    from: campaign.status,
+    to: STATUS.PENDING_APPROVAL,
+    actor,
+    note,
+  });
+  campaign.status = STATUS.PENDING_APPROVAL;
+  campaign.approval = null;
+  campaign.schedule = null;
+}
+
+function fingerprintContent(content, platforms, renders = []) {
   const payload = JSON.stringify({
     captionHe: content?.captionHe || "",
     captionEn: content?.captionEn || "",
     hashtags: content?.hashtags || "",
     platforms: [...(platforms || [])].sort((a, b) => String(a).localeCompare(String(b))),
+    renders: renderKey(renders),
   });
   return crypto.createHash("sha256").update(payload).digest("hex").slice(0, 32);
 }

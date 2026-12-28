@@ -9,7 +9,7 @@ const { Publisher, composeCaption } = require("../lib/publisher");
 const { CampaignQueue, STATUS } = require("../lib/campaigns");
 const { Vault } = require("../lib/vault");
 const { load, ensureDirs } = require("../lib/config");
-const { requestJson, ApiError } = require("../lib/publishers/http");
+const { requestJson, ApiError, redactUrl } = require("../lib/publishers/http");
 const { tempDir, cleanup, fixedClock } = require("./helpers");
 
 let dir;
@@ -372,9 +372,10 @@ describe("multi-platform behaviour", () => {
     const campaign = await approvedCampaign({ platforms: ["instagram"] });
     await queue.attachRenders(campaign.id, []);
 
+    assert.equal(queue.get(campaign.id).status, STATUS.PENDING_APPROVAL);
     await assert.rejects(
       () => makePublisher().publish(queue.get(campaign.id)),
-      (err) => err.code === "NO_RENDER"
+      (err) => err.code === "NOT_APPROVED"
     );
     assert.deepEqual(calls, []);
   });
@@ -497,6 +498,27 @@ describe("http retry policy", () => {
       (err) => err instanceof ApiError && err.status === 400
     );
     assert.equal(attempts, 1);
+  });
+
+  test("retry warnings redact tokens and secrets from the URL", async () => {
+    const warnings = [];
+    const fetchImpl = async () => ({ ok: false, status: 503, text: async () => "{}" });
+    const url =
+      "https://graph.example/oauth/access_token?grant_type=fb_exchange_token&client_secret=super-secret&fb_exchange_token=live-token";
+
+    await assert.rejects(() =>
+      requestJson(fetchImpl, url, {
+        retries: 1,
+        sleep: async () => {},
+        logger: { warn: (message) => warnings.push(message) },
+      })
+    );
+
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /REDACTED/);
+    assert.equal(warnings[0].includes("super-secret"), false);
+    assert.equal(warnings[0].includes("live-token"), false);
+    assert.equal(redactUrl(url).includes("super-secret"), false);
   });
 
   test("a non-JSON body is still reported usefully", async () => {

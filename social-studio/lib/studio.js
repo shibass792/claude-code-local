@@ -110,43 +110,52 @@ class Studio {
     const plans = remix.buildPlans({ assets, analysis, title: resolvedTitle, ideas, count, formats });
 
     const campaigns = [];
+    const errors = [];
     for (const plan of plans) {
-      const copy = await this.creative.generate({
-        templateId: plan.templateId,
-        analysis,
-        title: resolvedTitle,
-        inspiration: plan.inspiration,
-        artistName: this.config.creative.artistName || null,
-      });
+      try {
+        const copy = await this.creative.generate({
+          templateId: plan.templateId,
+          analysis,
+          title: resolvedTitle,
+          inspiration: plan.inspiration,
+          artistName: this.config.creative.artistName || null,
+        });
 
-      const campaign = await this.queue.create({
-        title: resolvedTitle,
-        templateId: plan.templateId,
-        source: { assets, extras, clip: plan.clip, formats: plan.formats },
-        analysis: {
-          bpm: analysis.bpm,
-          bpmConfidence: analysis.bpmConfidence,
-          beatOffsetSeconds: analysis.beatOffsetSeconds,
-          durationSeconds: analysis.durationSeconds,
-          drop: analysis.drop,
-          loudness: analysis.loudness,
-        },
-        inspiration: plan.inspiration,
-        content: {
-          hook: copy.hook,
-          captionHe: copy.captionHe,
-          captionEn: copy.captionEn,
-          hashtags: copy.hashtags,
-          copySource: copy.source,
-        },
-        // Nothing is preselected: approve() refuses an empty platform list, so
-        // the human has to make that choice deliberately.
-        platforms: [],
-      });
-      campaigns.push(campaign);
+        const campaign = await this.queue.create({
+          title: resolvedTitle,
+          templateId: plan.templateId,
+          source: { assets, extras, clip: plan.clip, formats: plan.formats },
+          analysis: {
+            bpm: analysis.bpm,
+            bpmConfidence: analysis.bpmConfidence,
+            beatOffsetSeconds: analysis.beatOffsetSeconds,
+            durationSeconds: analysis.durationSeconds,
+            drop: analysis.drop,
+            loudness: analysis.loudness,
+          },
+          inspiration: plan.inspiration,
+          content: {
+            hook: copy.hook,
+            captionHe: copy.captionHe,
+            captionEn: copy.captionEn,
+            hashtags: copy.hashtags,
+            copySource: copy.source,
+          },
+          // Nothing is preselected: approve() refuses an empty platform list, so
+          // the human has to make that choice deliberately.
+          platforms: [],
+        });
+        campaigns.push(campaign);
+      } catch (err) {
+        errors.push({ templateId: plan.templateId, error: err.message });
+      }
     }
 
-    return { analysis, campaigns, assets, plans };
+    if (campaigns.length === 0 && errors.length > 0) {
+      throw new Error(errors.map((entry) => entry.error).join("; "));
+    }
+
+    return { analysis, campaigns, assets, plans, errors };
   }
 
   /** Renders a queued campaign and moves it into the approval queue. */

@@ -46,7 +46,10 @@ class LocalFileServer {
     const url = new URL(req.url, "http://127.0.0.1");
     const authorised = url.pathname === this.pathname;
 
-    if (!authorised || this.expired || this.requests >= this.maxRequests) {
+    const range = req.headers.range;
+    const rangeMatch = range ? /bytes=(\d*)-(\d*)/.exec(range) : null;
+    const continuation = Boolean(rangeMatch && rangeMatch[1] && Number(rangeMatch[1]) > 0);
+    if (!authorised || this.expired || (!continuation && this.requests >= this.maxRequests)) {
       // Same response for a wrong token, an expired window and a used-up
       // budget: nothing here confirms what does exist.
       res.writeHead(404, { "content-type": "text/plain" });
@@ -55,9 +58,8 @@ class LocalFileServer {
       return;
     }
 
-    this.requests += 1;
+    if (!continuation) this.requests += 1;
     const stat = fs.statSync(this.file);
-    const range = req.headers.range;
 
     if (range) {
       const match = /bytes=(\d*)-(\d*)/.exec(range);

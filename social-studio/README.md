@@ -40,8 +40,10 @@ That is not a UI convention here, it is enforced in three places:
    second and a half of a stalled clock the player continues muted so the watch gate can still
    move; unmute once a speaker is available.
 3. The publisher re-checks all of it immediately before the first network call, and again per
-   platform. It also compares a fingerprint of the caption, hashtags and platform list against what
-   was approved — **editing the caption after approval revokes the approval.**
+   platform. It also compares a fingerprint of the caption, hashtags, platform list and rendered
+   files against what was approved — **editing the caption, or replacing the render, after approval
+   revokes the approval.** The command line does not mark a clip as watched unless `--watched` is
+   passed, or the desktop player already recorded the preview.
 
 The test suite asserts that an unapproved, tampered or rejected campaign produces *zero* network
 calls.
@@ -247,8 +249,8 @@ node cli.js demo                                    # sample assets + radar + qu
 node cli.js ingest track.wav cover.png --count 3    # analyse, render, queue
 node cli.js queue                                   # what is awaiting approval
 node cli.js show <id>                               # one campaign in full
-node cli.js approve <id> --platforms instagram,tiktok
-node cli.js approve <id> --platforms tiktok --dry-run
+node cli.js approve <id> --platforms instagram,tiktok --watched
+node cli.js approve <id> --platforms tiktok --watched --dry-run
 node cli.js reject <id> "hook is weak"
 node cli.js rerender <id> --template hook-first --length 15
 node cli.js radar scan | radar ideas | radar add "Captain Hook" https://…

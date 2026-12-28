@@ -197,7 +197,10 @@ function registerHandlers() {
     });
 
     const rendered = [];
-    const failed = [];
+    const failed = (ingested.errors || []).map((entry) => ({
+      templateId: entry.templateId,
+      error: entry.error,
+    }));
     for (const campaign of ingested.campaigns) {
       try {
         rendered.push(

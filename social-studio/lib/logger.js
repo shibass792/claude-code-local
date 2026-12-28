@@ -5,6 +5,13 @@ const path = require("path");
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40, silent: 100 };
 
+function redactSecrets(message) {
+  return message.replace(
+    /([?&][^=\s]*(?:token|secret|password|authorization|credential)[^=\s]*=)[^&\s]*/gi,
+    "$1REDACTED"
+  );
+}
+
 function create({ level = process.env.SOCIAL_STUDIO_LOG_LEVEL || "info", file = null, scope = "studio" } = {}) {
   const threshold = LEVELS[level] ?? LEVELS.info;
   let stream = null;
@@ -37,7 +44,7 @@ function create({ level = process.env.SOCIAL_STUDIO_LOG_LEVEL || "info", file = 
       at: new Date().toISOString(),
       level: levelName,
       scope,
-      message: String(message),
+      message: redactSecrets(String(message)),
       ...(meta ? { meta } : {}),
     };
     const text = `[${line.at}] ${levelName.toUpperCase().padEnd(5)} ${scope}: ${line.message}`;

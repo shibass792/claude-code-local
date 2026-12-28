@@ -15,7 +15,7 @@ const USAGE = `ShiBass Social Studio - command line
   node cli.js ingest <file...> [--count N] analyse, render and queue for approval
   node cli.js queue                        list everything awaiting approval
   node cli.js show <id>                    print one campaign in full
-  node cli.js approve <id> --platforms instagram,tiktok [--schedule ISO] [--dry-run]
+  node cli.js approve <id> --platforms instagram,tiktok --watched [--schedule ISO] [--dry-run]
   node cli.js reject <id> [reason]
   node cli.js rerender <id> [--template ID] [--length 15]
   node cli.js radar scan                   collect posts for the watchlist
@@ -151,8 +151,9 @@ async function main(argv) {
           .filter(Boolean);
 
         // The desktop app unlocks approval by playing the clip. On the command
-        // line the operator is asserting the same thing explicitly.
-        if (flags.watched !== false) {
+        // line the operator has to assert that explicitly with --watched.
+        // A preview already recorded by the desktop player still counts.
+        if (flags.watched === true) {
           const campaign = studio.queue.get(id);
           const duration = campaign?.renders?.[0]?.durationSeconds || 1;
           await studio.queue.recordPreviewProgress(id, {

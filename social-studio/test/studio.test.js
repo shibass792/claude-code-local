@@ -130,6 +130,26 @@ describe("ingest", () => {
     const result = await studio.ingest({ files: [assets.audio], count: 1 });
     assert.equal(result.campaigns[0].content.copySource, "offline");
   });
+
+  test("a later ingest failure keeps the campaigns already queued", async (t) => {
+    if (!available) return t.skip("ffmpeg not available");
+    const original = studio.creative.generate.bind(studio.creative);
+    let calls = 0;
+    studio.creative.generate = async (args) => {
+      calls += 1;
+      if (calls > 1) throw new Error("copy failed");
+      return original(args);
+    };
+    try {
+      const result = await studio.ingest({ files: [assets.audio], count: 2 });
+      assert.equal(result.campaigns.length, 1);
+      assert.equal(result.errors.length, 1);
+      assert.match(result.errors[0].error, /copy failed/);
+      assert.equal(studio.queue.get(result.campaigns[0].id).status, STATUS.DRAFT);
+    } finally {
+      studio.creative.generate = original;
+    }
+  });
 });
 
 describe("render and approve", () => {

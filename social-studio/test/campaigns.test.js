@@ -201,6 +201,46 @@ describe("editing after approval", () => {
     const same = await queue.editContent(id, { content: { captionHe: approved.content.captionHe } });
     assert.equal(same.status, STATUS.APPROVED);
   });
+
+  test("replacing the render after approval revokes the approval", async () => {
+    const queue = makeQueue();
+    const id = await readyForApproval(queue);
+    await queue.approve(id, { platforms: ["instagram"] });
+
+    const swapped = await queue.attachRenders(id, [
+      { format: "reel", file: "/tmp/other.mp4", width: 1080, height: 1920, durationSeconds: 15 },
+    ]);
+
+    assert.equal(swapped.status, STATUS.PENDING_APPROVAL);
+    assert.equal(swapped.approval, null);
+    assert.throws(() => queue.assertPublishable(swapped), (err) => err.code === "NOT_APPROVED");
+  });
+
+  test("a swapped render fails the publish fingerprint even if status was left approved", async () => {
+    const queue = makeQueue();
+    const id = await readyForApproval(queue);
+    const approved = await queue.approve(id, { platforms: ["instagram"] });
+    const tampered = {
+      ...approved,
+      renders: [{ format: "reel", file: "/tmp/other.mp4", relativeFile: "other.mp4" }],
+    };
+    assert.throws(() => queue.assertPublishable(tampered), (err) => err.code === "CONTENT_CHANGED");
+  });
+
+  test("patch refuses schedule and content changes", async () => {
+    const queue = makeQueue();
+    const id = await readyForApproval(queue);
+    await queue.approve(id, { platforms: ["instagram"] });
+    await assert.rejects(
+      () => queue.patch(id, { schedule: { publishAt: "2026-03-01T21:00:00.000Z" } }),
+      (err) => err.code === "FORBIDDEN_FIELD"
+    );
+    await assert.rejects(
+      () => queue.patch(id, { content: { captionHe: "nope" } }),
+      (err) => err.code === "FORBIDDEN_FIELD"
+    );
+    assert.equal(queue.get(id).status, STATUS.APPROVED);
+  });
 });
 
 describe("queue mechanics", () => {
