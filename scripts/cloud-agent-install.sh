@@ -10,7 +10,9 @@ if ! dpkg -s python3.12-venv >/dev/null 2>&1; then
 fi
 
 VENV="${HOME}/.local/mlx-server"
-if [[ ! -x "${VENV}/bin/python" ]]; then
+# Recover from partial/broken venvs (e.g. old start scripts that created python symlinks without pip).
+if ! [[ -x "${VENV}/bin/pip" ]]; then
+  rm -rf "${VENV}"
   python3.12 -m venv "${VENV}"
 fi
 
