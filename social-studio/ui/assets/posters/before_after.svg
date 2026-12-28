@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="960" viewBox="0 0 540 960">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#041525"/>
+      <stop offset="100%" stop-color="#02080f"/>
+    </linearGradient>
+  </defs>
+  <rect width="540" height="960" fill="url(#bg)"/>
+  <rect x="24" y="24" width="492" height="912" fill="none" stroke="#3dffb5" stroke-opacity="0.35" stroke-width="2"/>
+  <circle cx="270" cy="360" r="140" fill="#3dffb5" opacity="0.12"/>
+  <circle cx="270" cy="360" r="90" fill="none" stroke="#3dffb5" stroke-width="4"/>
+  <path d="M250 320 L320 360 L250 400 Z" fill="#3dffb5"/>
+  <text x="270" y="620" text-anchor="middle" font-family="Orbitron, sans-serif" font-size="48" fill="#fff" letter-spacing="4">BEFORE</text>
+  <text x="270" y="680" text-anchor="middle" font-family="Orbitron, sans-serif" font-size="48" fill="#3dffb5" letter-spacing="4">AFTER</text>
+  <text x="270" y="760" text-anchor="middle" font-family="Rajdhani, sans-serif" font-size="22" fill="#7eb8c8">9:16 · REELS / TIKTOK</text>
+  <text x="270" y="880" text-anchor="middle" font-family="Rajdhani, sans-serif" font-size="20" fill="#3dffb5">SHIBASS SOCIAL STUDIO</text>
+</svg>

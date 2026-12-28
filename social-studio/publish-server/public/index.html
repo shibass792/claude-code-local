@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ShiBass — פורטל שרת</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/assets/portal.css" />
+</head>
+<body>
+  <div class="bg" aria-hidden="true"></div>
+  <main class="wrap">
+    <header class="hero">
+      <p class="kicker">SERVER PORTAL · LOCAL FIRST</p>
+      <h1>SHIBASS</h1>
+      <p class="lede">HTML + CMD/PS1 מהשרת. SQL נשאר במחשב (או Google Drive Desktop) עד שתקנה אחסון.</p>
+      <p id="health-line" class="status">בודק שרת…</p>
+    </header>
+
+    <section class="grid">
+      <article class="card">
+        <h2>מה רץ בשרת</h2>
+        <ul>
+          <li>פורטל HTML הזה</li>
+          <li>הורדות CMD / PS1</li>
+          <li>תצוגת סטודיו לקריאה בלבד</li>
+          <li>API פרסום אחרי אישור בפאנל</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h2>מה נשאר מקומי</h2>
+        <ul>
+          <li>אישור אנושי (Electron)</li>
+          <li>SQLite / schema.sql</li>
+          <li>watchlist + viral-feed</li>
+          <li>טוקנים רגישים</li>
+        </ul>
+      </article>
+      <article class="card">
+        <h2>Google Drive</h2>
+        <ul>
+          <li>בלי לקנות אחסון DB עדיין</li>
+          <li>סנכרן לתיקיית Drive Desktop</li>
+          <li>SYNC-DRIVE.cmd / .ps1</li>
+          <li>הגדר driveSync.folderPath</li>
+        </ul>
+      </article>
+    </section>
+
+    <section class="downloads">
+      <h2>הורדות מהשרת</h2>
+      <div class="dl-grid" id="downloads"></div>
+    </section>
+
+    <section class="links">
+      <a class="btn" href="/studio/">תצוגת סטודיו (קריאה)</a>
+      <a class="btn ghost" href="/v1/health" target="_blank" rel="noreferrer">JSON בריאות</a>
+      <a class="btn ghost" href="/sql/schema.sql" download>הורד schema.sql</a>
+    </section>
+  </main>
+  <script src="/assets/portal.js"></script>
+</body>
+</html>

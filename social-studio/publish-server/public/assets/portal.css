@@ -1,0 +1,111 @@
+:root {
+  --bg0: #03101c;
+  --bg1: #062033;
+  --cyan: #3de7ff;
+  --ink: #e8f7ff;
+  --muted: #7eb8c8;
+  --ok: #3dffb5;
+  --panel: rgba(6, 28, 44, 0.82);
+  --font-display: 'Orbitron', sans-serif;
+  --font-body: 'Rajdhani', sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--font-body);
+  color: var(--ink);
+  background: var(--bg0);
+}
+.bg {
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 80% 50% at 20% 0%, rgba(61, 231, 255, 0.14), transparent 55%),
+    linear-gradient(160deg, #03101c 0%, #0a2a3d 45%, #03101c 100%);
+  z-index: 0;
+}
+.wrap {
+  position: relative;
+  z-index: 1;
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 40px 20px 64px;
+}
+.hero { margin-bottom: 28px; }
+.kicker {
+  margin: 0;
+  letter-spacing: 0.14em;
+  color: var(--cyan);
+  font-size: 0.78rem;
+  font-family: var(--font-display);
+}
+h1 {
+  margin: 8px 0;
+  font-family: var(--font-display);
+  font-size: clamp(2.4rem, 6vw, 3.6rem);
+  letter-spacing: 0.06em;
+}
+.lede { margin: 0; max-width: 38rem; color: var(--muted); font-size: 1.15rem; }
+.status {
+  margin-top: 14px;
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1px solid rgba(61, 231, 255, 0.35);
+  border-radius: 4px;
+  color: var(--ok);
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 24px 0;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid rgba(61, 231, 255, 0.18);
+  border-radius: 8px;
+  padding: 16px;
+}
+.card h2 {
+  margin: 0 0 10px;
+  font-family: var(--font-display);
+  font-size: 0.9rem;
+  color: var(--cyan);
+}
+.card ul { margin: 0; padding: 0 1.1rem 0 0; color: var(--ink); }
+.card li { margin: 4px 0; }
+.downloads h2, .links { margin-top: 28px; }
+.dl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 10px;
+}
+.dl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid rgba(126, 184, 200, 0.25);
+  border-radius: 8px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.dl strong { font-family: var(--font-display); font-size: 0.82rem; }
+.dl span { color: var(--muted); font-size: 0.85rem; }
+.links { display: flex; flex-wrap: wrap; gap: 10px; }
+.btn {
+  display: inline-block;
+  padding: 10px 16px;
+  border-radius: 6px;
+  background: var(--cyan);
+  color: #03101c;
+  font-weight: 700;
+  text-decoration: none;
+}
+.btn.ghost {
+  background: transparent;
+  border: 1px solid rgba(61, 231, 255, 0.4);
+  color: var(--cyan);
+}

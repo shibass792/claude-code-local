@@ -1,0 +1,7 @@
+{
+  "_readme": "Copy values into connections.json. Never commit real tokens.",
+  "META_ACCESS_TOKEN": "",
+  "META_PAGE_ID": "",
+  "TIKTOK_ACCESS_TOKEN": "",
+  "TIKTOK_OPEN_ID": ""
+}
