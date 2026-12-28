@@ -12,6 +12,12 @@ function showToast(message) {
   setTimeout(() => toast.classList.add('hidden'), 3200);
 }
 
+function runTabLoad(loader) {
+  Promise.resolve()
+    .then(() => loader())
+    .catch((err) => showToast(String(err.message || err)));
+}
+
 function switchTab(tabId) {
   document.querySelectorAll('.tab-content').forEach((el) => el.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach((el) => el.classList.remove('active'));
@@ -20,34 +26,34 @@ function switchTab(tabId) {
   document.querySelector(`[data-tab="${tabId}"]`)?.classList.add('active');
 
   if (tabId === 'radar-tab') {
-    loadRadarData();
+    runTabLoad(loadRadarData);
   }
   if (tabId === 'approval-tab') {
-    loadApprovalQueue();
+    runTabLoad(loadApprovalQueue);
   }
   if (tabId === 'history-tab') {
-    loadHistory();
+    runTabLoad(loadHistory);
   }
   if (tabId === 'connections-tab') {
-    loadConnections();
+    runTabLoad(loadConnections);
   }
   if (tabId === 'player-tab') {
-    refreshPlayerLibrary();
+    runTabLoad(refreshPlayerLibrary);
   }
   if (tabId === 'create-tab') {
     // keep log
   }
   if (tabId === 'sprint-tab') {
-    loadSprint();
+    runTabLoad(loadSprint);
   }
   if (tabId === 'ladder-tab') {
-    loadLadder();
+    runTabLoad(loadLadder);
   }
   if (tabId === 'ops-tab') {
-    loadOps();
+    runTabLoad(loadOps);
   }
   if (tabId === 'ads-tab') {
-    loadWave1();
+    runTabLoad(loadWave1);
   }
 }
 
@@ -499,7 +505,9 @@ function setupLiveApis() {
     t.textContent = `${fmtTime(libraryAudio.currentTime)} / ${fmtTime(libraryAudio.duration)}`;
   });
   libraryAudio?.addEventListener('ended', () => {
-    if (playerState.sequential) playRelative(1);
+    if (playerState.sequential) {
+      void playRelative(1);
+    }
   });
 }
 
@@ -703,5 +711,5 @@ window.addEventListener('DOMContentLoaded', () => {
   setupDropZone();
   setupLiveApis();
   setupSprintDesk();
-  loadApprovalQueue();
+  runTabLoad(loadApprovalQueue);
 });

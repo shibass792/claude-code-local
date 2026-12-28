@@ -29,10 +29,8 @@ function windowsStudioPaths() {
 }
 
 function dateStamp(options = {}) {
-  if (options.date) {
-    return String(options.date).slice(0, 10);
-  }
-  return new Date().toISOString().slice(0, 10);
+  const raw = options.date ? String(options.date).slice(0, 10) : new Date().toISOString().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : new Date().toISOString().slice(0, 10);
 }
 
 function packDirs(options = {}) {
@@ -186,12 +184,21 @@ function fileSpec(kind, rootName, rootMidi, bpm, seed, bars, scaleFamily) {
 }
 
 function copyIfPossible(src, destDir, fileName) {
-  if (!destDir) {
+  if (!destDir || typeof destDir !== 'string' || destDir.includes('\0')) {
+    return false;
+  }
+  const safeName = path.basename(String(fileName || ''));
+  if (!safeName || safeName.includes('\0') || safeName !== fileName) {
+    return false;
+  }
+  const destRoot = path.resolve(destDir);
+  const dest = path.join(destRoot, safeName);
+  if (dest !== destRoot && !dest.startsWith(destRoot + path.sep)) {
     return false;
   }
   try {
-    ensureDir(destDir);
-    fs.copyFileSync(src, path.join(destDir, fileName));
+    ensureDir(destRoot);
+    fs.copyFileSync(src, dest);
     return true;
   } catch {
     return false;

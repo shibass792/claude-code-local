@@ -10,6 +10,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { ROOT, OUTPUT_DIR, ensureDir, writeJson } = require('./store');
 const mediaLibrary = require('./media-library');
+const { sanitizeUnderRoots, statIfFile, isSafeSpawnArg } = require('./safe-path');
 
 const AUDIO_EXT = new Set(['.wav', '.mp3', '.flac', '.m4a', '.ogg']);
 const WIRE_HINT = 'powershell -ExecutionPolicy Bypass -File scripts\\wire-demucs-for-midi-forge.ps1';
@@ -176,14 +177,15 @@ function resolveAudioPath(options = {}) {
   if (safe) {
     return safe;
   }
-  const absolute = path.resolve(options.filePath);
-  if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) {
-    return null;
-  }
   const root = shibassRoot();
-  const allowed = [root, ROOT, OUTPUT_DIR, watchDir(root), stemsDir(root)].map((p) => path.resolve(p));
-  const ok = allowed.some((dir) => absolute === dir || absolute.startsWith(dir + path.sep));
-  return ok ? absolute : null;
+  const absolute = sanitizeUnderRoots(options.filePath, [
+    root,
+    ROOT,
+    OUTPUT_DIR,
+    watchDir(root),
+    stemsDir(root),
+  ]);
+  return absolute && statIfFile(absolute) ? absolute : null;
 }
 
 function runDemucs(options = {}) {
@@ -225,9 +227,20 @@ function runDemucs(options = {}) {
 
   const spawn = options.spawn || spawnSync;
   const timeout = Number(options.timeoutMs || 20 * 60 * 1000);
+  if (![status.venvPython, status.hook, audioPath].every(isSafeSpawnArg)) {
+    return {
+      success: false,
+      skipped: false,
+      source: 'live-demucs-stage',
+      error: 'invalid Demucs spawn arguments',
+      elapsedMs: Date.now() - started,
+    };
+  }
   const proc = spawn(status.venvPython, [status.hook, audioPath], {
     encoding: 'utf8',
     timeout,
+    shell: false,
+    windowsHide: true,
     env: { ...process.env, SHIBASS_ROOT: status.root },
   });
 

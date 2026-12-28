@@ -137,7 +137,9 @@ function start() {
       buf = buf.slice(idx + 1);
       if (!line) continue;
       try {
-        handle(JSON.parse(line));
+        void handle(JSON.parse(line)).catch((err) => {
+          send({ jsonrpc: '2.0', error: { code: -32603, message: String(err.message || err) } });
+        });
       } catch (err) {
         send({ jsonrpc: '2.0', error: { code: -32700, message: String(err.message || err) } });
       }

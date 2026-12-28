@@ -12,6 +12,7 @@ require('dotenv').config({ path: require('path').join(__dirname, 'config/.env') 
 
 const http = require('http');
 const fs = require('fs');
+const { sanitizeUnderRoots, statIfFile } = require('./modules/safe-path');
 const path = require('path');
 const { URL } = require('url');
 
@@ -100,12 +101,13 @@ function contentTypeFor(filePath) {
 
 function serveStatic(req, res, urlPath) {
   const rel = urlPath === '/' ? '/studio.html' : urlPath;
-  const filePath = path.normalize(path.join(__dirname, 'web', rel.replace(/^\//, '')));
-  if (!filePath.startsWith(path.join(__dirname, 'web'))) {
+  const webRoot = path.resolve(__dirname, 'web');
+  const filePath = sanitizeUnderRoots(path.join(webRoot, rel.replace(/^\//, '')), [webRoot]);
+  if (!filePath) {
     sendJson(res, 403, { error: 'forbidden' });
     return true;
   }
-  if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+  if (!statIfFile(filePath)) {
     return false;
   }
   const data = fs.readFileSync(filePath);
@@ -115,14 +117,14 @@ function serveStatic(req, res, urlPath) {
 }
 
 function streamFile(res, absolutePath) {
-  const st = fs.statSync(absolutePath);
-  res.writeHead(200, {
+  const ok = mediaLibrary.pipeSafeFile(res, absolutePath, {
     'Content-Type': contentTypeFor(absolutePath),
-    'Content-Length': st.size,
     'Accept-Ranges': 'bytes',
     'Access-Control-Allow-Origin': '*',
   });
-  fs.createReadStream(absolutePath).pipe(res);
+  if (!ok) {
+    sendJson(res, 404, { error: 'media not found or path not allowed' });
+  }
 }
 
 async function handleApi(req, res, url) {

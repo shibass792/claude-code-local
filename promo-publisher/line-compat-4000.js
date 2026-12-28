@@ -8,7 +8,6 @@
 const http = require('http');
 const net = require('net');
 const { URL } = require('url');
-const fs = require('fs');
 const path = require('path');
 const mediaLibrary = require('./modules/media-library');
 const { getLineStatus } = require('./modules/line-status');
@@ -85,7 +84,7 @@ async function attachLibraryRoutes(req, res) {
     return;
   }
   if (url.pathname === '/api/line/status') {
-    getLineStatus().then((status) => send(res, 200, status));
+    send(res, 200, await getLineStatus());
     return;
   }
   if (
@@ -130,13 +129,13 @@ async function attachLibraryRoutes(req, res) {
       '.m4a': 'audio/mp4',
       '.mp4': 'video/mp4',
     };
-    const st = fs.statSync(absolute);
-    res.writeHead(200, {
+    const streamed = mediaLibrary.pipeSafeFile(res, absolute, {
       'Content-Type': types[ext] || 'application/octet-stream',
-      'Content-Length': st.size,
       'Access-Control-Allow-Origin': '*',
     });
-    fs.createReadStream(absolute).pipe(res);
+    if (!streamed) {
+      send(res, 404, { error: 'media not found or path not allowed' });
+    }
     return;
   }
   send(res, 404, { error: 'not_found', hint: 'Use Studio API on :4051' });

@@ -3,16 +3,33 @@
 const fs = require('fs');
 const path = require('path');
 const { ensureDir, writeJson, readJson, OUTPUT_DIR, ROOT } = require('./store');
+const { sanitizeUnderRoots, statIfFile } = require('./safe-path');
 
 const GUIDES_DIR = path.join(OUTPUT_DIR, 'guides');
 const INDEX_FILE = path.join(GUIDES_DIR, 'index.json');
 
 function slugify(text) {
-  return String(text || 'guide')
-    .toLowerCase()
-    .replace(/[^a-z0-9\u0590-\u05ff]+/gi, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60) || 'guide';
+  const raw = String(text || 'guide').toLowerCase();
+  let out = '';
+  for (let i = 0; i < raw.length && out.length < 60; i += 1) {
+    const code = raw.charCodeAt(i);
+    const ch = raw[i];
+    const ok = (ch >= 'a' && ch <= 'z')
+      || (ch >= '0' && ch <= '9')
+      || (code >= 0x0590 && code <= 0x05ff);
+    if (ok) {
+      out += ch;
+    } else if (!out.endsWith('-')) {
+      out += '-';
+    }
+  }
+  if (out.startsWith('-')) {
+    out = out.slice(1);
+  }
+  if (out.endsWith('-')) {
+    out = out.slice(0, -1);
+  }
+  return out || 'guide';
 }
 
 function loadIndex() {
@@ -86,31 +103,23 @@ function listGuides() {
   };
 }
 
-function isAllowedIngestPath(abs) {
-  const roots = [
-    OUTPUT_DIR,
-    ROOT,
-    process.env.SHIBASS_ROOT,
-    process.env.SHIBASS_NOTES,
-  ].filter(Boolean);
-  return roots.some((root) => {
-    const base = path.resolve(root);
-    return abs === base || abs.startsWith(`${base}${path.sep}`);
-  });
-}
-
 function ingestFile({ filePath, title } = {}) {
   if (!filePath || typeof filePath !== 'string') {
     return { success: false, error: 'filePath required' };
   }
-  const abs = path.resolve(filePath);
-  if (!isAllowedIngestPath(abs)) {
+  const abs = sanitizeUnderRoots(filePath, [
+    OUTPUT_DIR,
+    ROOT,
+    process.env.SHIBASS_ROOT,
+    process.env.SHIBASS_NOTES,
+  ]);
+  if (!abs) {
     return {
       success: false,
       error: 'path not allowed — put notes under promo-publisher/output, the repo, or SHIBASS_ROOT',
     };
   }
-  if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
+  if (!statIfFile(abs)) {
     return { success: false, error: `file not found: ${abs}` };
   }
   const ext = path.extname(abs).toLowerCase();

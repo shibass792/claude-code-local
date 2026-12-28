@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { OUTPUT_DIR, ensureDir, readJson, writeJson, ROOT } = require('./store');
+const { sanitizeUnderRoots, statIfFile, statIfDir } = require('./safe-path');
 
 const INDEX_FILE = path.join(OUTPUT_DIR, 'media_index.json');
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.flac', '.aiff', '.aif', '.ogg', '.m4a', '.aac']);
@@ -211,45 +212,65 @@ function resolveMediaById(id) {
 }
 
 function extraAllowedRoots() {
+  const midiExport = process.env.SHIBASS_ROOT
+    ? path.join(process.env.SHIBASS_ROOT, '10_OUTPUTS', 'MIDI_EXPORT')
+    : null;
   return [
     process.env.SHIBASS_ROOT,
     path.join(ROOT, '..'),
-    process.env.USERPROFILE,
-    process.env.HOME,
-    'H:\\',
+    midiExport,
     'H:\\shibass-ai\\10_OUTPUTS\\MIDI_EXPORT',
   ].filter(Boolean);
 }
 
-function resolveSafePath(candidate) {
-  if (!candidate || typeof candidate !== 'string') {
-    return null;
-  }
-  const absolute = path.resolve(candidate);
+function allowedPathRoots() {
   const index = loadIndex();
-  const allowedRoots = [
+  return [
     ...(index.roots || []),
     ...defaultRoots(),
     ...extraAllowedRoots(),
     OUTPUT_DIR,
     path.join(ROOT, 'fixtures'),
-  ].map((p) => path.resolve(p));
+  ].filter(Boolean);
+}
 
-  const ok = allowedRoots.some(
-    (root) => absolute === root || absolute.startsWith(root + path.sep),
-  );
-  if (!ok) {
-    return null;
-  }
-  if (!fs.existsSync(absolute) || !fs.statSync(absolute).isFile()) {
+function resolveSafePath(candidate) {
+  const absolute = sanitizeUnderRoots(candidate, allowedPathRoots());
+  if (!absolute || !statIfFile(absolute)) {
     return null;
   }
   return absolute;
 }
 
+function resolveSafeLocation(candidate) {
+  const absolute = sanitizeUnderRoots(candidate, allowedPathRoots());
+  if (!absolute) {
+    return null;
+  }
+  if (statIfFile(absolute) || statIfDir(absolute)) {
+    return absolute;
+  }
+  return null;
+}
+
+function pipeSafeFile(res, candidate, headers = {}) {
+  const safe = resolveSafePath(candidate);
+  const st = safe ? statIfFile(safe) : null;
+  if (!safe || !st) {
+    return false;
+  }
+  res.writeHead(200, {
+    'Content-Length': st.size,
+    ...headers,
+  });
+  fs.createReadStream(safe).pipe(res);
+  return true;
+}
+
 module.exports = {
   INDEX_FILE,
   defaultRoots,
+  extraAllowedRoots,
   classify,
   parseBpmKey,
   loadIndex,
@@ -257,4 +278,6 @@ module.exports = {
   getLibrary,
   resolveMediaById,
   resolveSafePath,
+  resolveSafeLocation,
+  pipeSafeFile,
 };

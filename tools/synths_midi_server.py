@@ -25,6 +25,7 @@ class Handler(BaseHTTPRequestHandler):
         body = json.dumps(payload).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -53,14 +54,14 @@ class Handler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             self._send_json(400, {"ok": False, "error": "invalid_json"})
             return
-        # Hook: send MIDI to DAW here
-        print(f"[midi] note request: {data}")
-        self._send_json(200, {"ok": True, "received": data})
+        # Hook: send MIDI to DAW here — do not echo the raw body (reflected XSS).
+        print("[midi] note request accepted")
+        self._send_json(200, {"ok": True, "received": True})
 
 
 def main() -> None:
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(f"synths_midi_server listening on http://{HOST}:{PORT}")
+    print(f"synths_midi_server listening on {HOST}:{PORT}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

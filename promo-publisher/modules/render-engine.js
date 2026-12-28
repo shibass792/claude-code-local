@@ -5,10 +5,11 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { OUTPUT_DIR, ensureDir } = require('./store');
 const { resolveSafePath } = require('./media-library');
+const { isSafeSpawnArg } = require('./safe-path');
 
 function whichBinary(name) {
   const fromEnv = process.env[`${name.toUpperCase()}_PATH`];
-  if (fromEnv && fs.existsSync(fromEnv)) {
+  if (fromEnv && path.isAbsolute(fromEnv) && isSafeSpawnArg(fromEnv) && fs.existsSync(fromEnv)) {
     return fromEnv;
   }
   return name;
@@ -16,7 +17,12 @@ function whichBinary(name) {
 
 function runCommand(bin, args, { timeoutMs = 5 * 60 * 1000 } = {}) {
   return new Promise((resolve) => {
-    const child = spawn(bin, args, { windowsHide: true });
+    const argv = Array.isArray(args) ? args.map(String) : [];
+    if (!isSafeSpawnArg(bin) || argv.some((arg) => arg.includes('\0'))) {
+      resolve({ ok: false, code: null, stdout: '', stderr: 'invalid spawn arguments' });
+      return;
+    }
+    const child = spawn(bin, argv, { windowsHide: true, shell: false });
     let stdout = '';
     let stderr = '';
     let settled = false;

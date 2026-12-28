@@ -2,6 +2,8 @@ const { spawn } = require('child_process');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const { resolveSafePath } = require('./media-library');
+const { assertLoopbackHttpUrl, isSafeSpawnArg, statIfFile } = require('./safe-path');
 
 const DEFAULT_PORT = 17890;
 
@@ -34,12 +36,27 @@ function waitForHealth(url, timeoutMs = 15000) {
   });
 }
 
+function resolveCloudflaredBin() {
+  const fromEnv = process.env.CLOUDFLARED_PATH;
+  if (fromEnv && path.isAbsolute(fromEnv) && isSafeSpawnArg(fromEnv) && statIfFile(fromEnv)) {
+    return fromEnv;
+  }
+  const candidates = process.platform === 'win32'
+    ? [
+      'C:\\Program Files\\cloudflared\\cloudflared.exe',
+      'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
+    ]
+    : ['/usr/local/bin/cloudflared', '/opt/homebrew/bin/cloudflared', '/usr/bin/cloudflared'];
+  return candidates.find((bin) => statIfFile(bin)) || null;
+}
+
 function startStaticServer(filePath, port = DEFAULT_PORT) {
-  if (!fs.existsSync(filePath)) {
-    throw new Error(`Media file not found: ${filePath}`);
+  const resolved = resolveSafePath(filePath);
+  if (!resolved) {
+    throw new Error('Media file not found or path not allowed');
   }
 
-  const fileName = path.basename(filePath);
+  const fileName = path.basename(resolved);
   const server = http.createServer((req, res) => {
     if (!req.url || !req.url.includes(fileName)) {
       res.writeHead(404);
@@ -47,7 +64,7 @@ function startStaticServer(filePath, port = DEFAULT_PORT) {
       return;
     }
 
-    const stream = fs.createReadStream(filePath);
+    const stream = fs.createReadStream(resolved);
     res.writeHead(200, { 'Content-Type': 'video/mp4' });
     stream.pipe(res);
   });
@@ -72,11 +89,17 @@ async function startCloudflared(localUrl) {
     return null;
   }
 
+  const bin = resolveCloudflaredBin();
+  const safeUrl = assertLoopbackHttpUrl(localUrl);
+  if (!bin || !safeUrl) {
+    return null;
+  }
+
   return new Promise((resolve, reject) => {
     const child = spawn(
-      'cloudflared',
-      ['tunnel', '--url', localUrl, '--no-autoupdate'],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
+      bin,
+      ['tunnel', '--url', safeUrl, '--no-autoupdate'],
+      { stdio: ['ignore', 'pipe', 'pipe'], shell: false },
     );
 
     let stdout = '';

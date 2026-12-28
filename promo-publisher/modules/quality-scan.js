@@ -10,6 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { ROOT } = require('./store');
+const { sanitizeUnderRoots, isUnderRoot } = require('./safe-path');
 
 const SKIP_DIRS = new Set([
   'node_modules',
@@ -44,13 +45,17 @@ function which(cmd) {
   return r.status === 0;
 }
 
-function walkFiles(dir, acc, limits) {
+function walkFiles(dir, acc, limits, allowedRoots) {
   if (acc.all >= limits.maxWalk) {
+    return;
+  }
+  const resolved = path.resolve(dir);
+  if (!allowedRoots.some((root) => isUnderRoot(resolved, root))) {
     return;
   }
   let entries;
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
+    entries = fs.readdirSync(resolved, { withFileTypes: true });
   } catch {
     return;
   }
@@ -62,10 +67,10 @@ function walkFiles(dir, acc, limits) {
       if (entry.isDirectory() && SKIP_DIRS.has(entry.name)) continue;
       if (entry.name === '.git') continue;
     }
-    const full = path.join(dir, entry.name);
+    const full = path.join(resolved, entry.name);
     if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue;
-      walkFiles(full, acc, limits);
+      walkFiles(full, acc, limits, allowedRoots);
       continue;
     }
     if (!entry.isFile()) continue;
@@ -132,15 +137,17 @@ function optionalTool(name, args) {
 
 function scanQuality(options = {}) {
   const started = Date.now();
-  const root = options.root ? path.resolve(options.root) : workspaceRoot();
+  const workspace = path.resolve(workspaceRoot());
+  const requested = options.root
+    ? sanitizeUnderRoots(options.root, [workspace, ROOT])
+    : workspace;
+  const root = requested || workspace;
   const maxWalk = Number(options.maxWalk || 8000);
   const jsLimit = Number(options.jsLimit || 120);
   const pyLimit = Number(options.pyLimit || 40);
 
   const acc = { all: 0, js: [], py: [], ps1: [], php: [] };
-  if (fs.existsSync(root)) {
-    walkFiles(root, acc, { maxWalk });
-  }
+  walkFiles(root, acc, { maxWalk }, [workspace, path.resolve(ROOT)]);
 
   const jsSample = acc.js.slice(0, jsLimit);
   const pySample = acc.py.slice(0, pyLimit);

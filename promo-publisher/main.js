@@ -10,7 +10,7 @@ const renderEngine = require('./modules/render-engine');
 const hookGenerator = require('./modules/hook-generator');
 const engines = require('./modules/engines');
 const { createCampaignFromRender } = require('./modules/campaign-factory');
-const { resolveFromRoot, OUTPUT_DIR } = require('./modules/store');
+const { OUTPUT_DIR } = require('./modules/store');
 const { generatePsyPack } = require('./modules/psy-pack');
 const { buildProducerPack } = require('./modules/producer-pack');
 const { buildEpk } = require('./modules/epk');
@@ -22,6 +22,7 @@ const transcriber = require('./modules/transcriber');
 const { scanQuality } = require('./modules/quality-scan');
 const { toFileUrl } = require('./modules/file-url');
 const { getDemucsStatus, runDemucs, processWatchDir } = require('./modules/demucs-stage');
+const { assertBrowserUrl } = require('./modules/safe-path');
 
 function configureElectronStorage() {
   const userDataPath = path.join(__dirname, '.electron-user-data');
@@ -128,10 +129,9 @@ ipcMain.handle('approval:get-history', async () => approvalEngine.getPublishHist
 ipcMain.handle('connections:get-health', async () => approvalEngine.getConnectionHealth());
 
 ipcMain.handle('media:resolve-path', async (_event, relativePath) => {
-  const safe = mediaLibrary.resolveSafePath(relativePath);
-  const absolute = safe || resolveFromRoot(relativePath);
-  if (!absolute || !fs.existsSync(absolute)) {
-    return { exists: false, path: absolute || null, fileUrl: null };
+  const absolute = mediaLibrary.resolveSafePath(relativePath);
+  if (!absolute) {
+    return { exists: false, path: null, fileUrl: null };
   }
   return { exists: true, path: absolute, fileUrl: toFileUrl(absolute) };
 });
@@ -150,7 +150,11 @@ ipcMain.handle('approval:approve-and-publish', async (_event, campaignData) => {
 });
 
 ipcMain.handle('shell:open-external', async (_event, url) => {
-  await shell.openExternal(url);
+  const safe = assertBrowserUrl(url);
+  if (!safe) {
+    return false;
+  }
+  await shell.openExternal(safe);
   return true;
 });
 
@@ -197,7 +201,12 @@ ipcMain.handle('demucs:status', async () => getDemucsStatus());
 ipcMain.handle('demucs:run', async (_event, options) => runDemucs(options || {}));
 ipcMain.handle('demucs:watch', async () => processWatchDir());
 ipcMain.handle('shell:open-path', async (_event, target) => {
-  const dest = target || OUTPUT_DIR;
+  const dest = target
+    ? mediaLibrary.resolveSafeLocation(target)
+    : mediaLibrary.resolveSafeLocation(OUTPUT_DIR) || OUTPUT_DIR;
+  if (!dest) {
+    return false;
+  }
   await shell.openPath(dest);
   return true;
 });
