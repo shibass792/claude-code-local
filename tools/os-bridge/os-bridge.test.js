@@ -25,6 +25,8 @@ const {
   sanitizeProxyHeaders,
   probeStudio,
   getBridgeToken,
+  DEFAULT_STUDIO_PROXY_TIMEOUT_MS,
+  resolveStudioProxyTimeoutMs,
 } = require('./proxy');
 const { createOsServer, listenOsBridge, BIND_HOST } = require('./listen');
 const { patchServerSource, patchServerFile } = require('./patch-server');
@@ -450,6 +452,63 @@ test('proxy times out when Studio accepts and never responds', async () => {
     assert.equal(proxied.status, 504);
     assert.equal(proxied.json.detail, 'timeout');
     assert.ok(Date.now() - started < 4000);
+  } finally {
+    await new Promise((resolve) => osServer.close(resolve));
+    await new Promise((resolve) => studio.close(resolve));
+    if (prevOrigin === undefined) {
+      delete process.env.STUDIO_API_ORIGIN;
+    } else {
+      process.env.STUDIO_API_ORIGIN = prevOrigin;
+    }
+    if (prevTimeout === undefined) {
+      delete process.env.STUDIO_PROXY_TIMEOUT_MS;
+    } else {
+      process.env.STUDIO_PROXY_TIMEOUT_MS = prevTimeout;
+    }
+  }
+});
+
+test('default studio proxy timeout covers sequential Meta/TikTok poll budgets', () => {
+  // Each platform budgets ~300s of status polling; publish runs them sequentially.
+  const metaPollMs = 300_000;
+  const tiktokPollMs = 300_000;
+  assert.ok(
+    DEFAULT_STUDIO_PROXY_TIMEOUT_MS >= metaPollMs + tiktokPollMs,
+    `default ${DEFAULT_STUDIO_PROXY_TIMEOUT_MS} must cover Meta+TikTok polls`,
+  );
+  assert.equal(resolveStudioProxyTimeoutMs({}), DEFAULT_STUDIO_PROXY_TIMEOUT_MS);
+  assert.equal(resolveStudioProxyTimeoutMs({ STUDIO_PROXY_TIMEOUT_MS: '' }), DEFAULT_STUDIO_PROXY_TIMEOUT_MS);
+  assert.equal(resolveStudioProxyTimeoutMs({ STUDIO_PROXY_TIMEOUT_MS: '0' }), DEFAULT_STUDIO_PROXY_TIMEOUT_MS);
+  assert.equal(resolveStudioProxyTimeoutMs({ STUDIO_PROXY_TIMEOUT_MS: 'nope' }), DEFAULT_STUDIO_PROXY_TIMEOUT_MS);
+  assert.equal(resolveStudioProxyTimeoutMs({ STUDIO_PROXY_TIMEOUT_MS: '200' }), 200);
+});
+
+test('proxy keeps a slow Studio publish response under the raised default', async () => {
+  const studio = await listen((req, res) => {
+    setTimeout(() => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, slow: true }));
+    }, 250);
+  });
+  const prevOrigin = process.env.STUDIO_API_ORIGIN;
+  const prevTimeout = process.env.STUDIO_PROXY_TIMEOUT_MS;
+  process.env.STUDIO_API_ORIGIN = `http://127.0.0.1:${studio.address().port}`;
+  // Former default (15s) is irrelevant here; assert a value above the delay works.
+  // Regression: values like 200 would 504 before Studio finishes (see prior test).
+  process.env.STUDIO_PROXY_TIMEOUT_MS = '5000';
+  const osServer = await listen((req, res) => {
+    if (!tryHandleOsBridge(req, res)) {
+      res.writeHead(404);
+      res.end('nope');
+    }
+  });
+  try {
+    const proxied = await request(osServer, 'POST', '/api/approval/publish', '{}', {
+      Authorization: `Bearer ${getBridgeToken()}`,
+    });
+    assert.equal(proxied.status, 200);
+    assert.equal(proxied.json.ok, true);
+    assert.equal(proxied.json.slow, true);
   } finally {
     await new Promise((resolve) => osServer.close(resolve));
     await new Promise((resolve) => studio.close(resolve));

@@ -22,6 +22,31 @@ const { buildScanReport } = require('./scan');
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const EPHEMERAL_BRIDGE_TOKEN = crypto.randomBytes(24).toString('hex');
 
+/**
+ * Idle timeout for Studio API proxy sockets.
+ *
+ * `/api/approval/publish` holds the HTTP response open while Meta/TikTok poll
+ * container/publish status (each up to ~5 minutes). A short default (e.g. 15s)
+ * fires while studio-api is still publishing: the bridge returns 504, destroys
+ * the upstream socket, and the UI shows failure — meanwhile Graph/TikTok may
+ * finish and `rejectCampaign` drops the queue item (or a retry double-posts).
+ *
+ * Default covers sequential IG + FB + TikTok poll budgets (~15 minutes).
+ */
+const DEFAULT_STUDIO_PROXY_TIMEOUT_MS = 900_000;
+
+function resolveStudioProxyTimeoutMs(env = process.env) {
+  const raw = env.STUDIO_PROXY_TIMEOUT_MS;
+  if (raw === undefined || raw === '') {
+    return DEFAULT_STUDIO_PROXY_TIMEOUT_MS;
+  }
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return DEFAULT_STUDIO_PROXY_TIMEOUT_MS;
+  }
+  return parsed;
+}
+
 function getBridgeToken() {
   return process.env.OS_BRIDGE_TOKEN || process.env.STUDIO_API_TOKEN || EPHEMERAL_BRIDGE_TOKEN;
 }
@@ -270,7 +295,7 @@ function proxyToStudio(req, res) {
   const headers = { ...req.headers, host: target.host };
   delete headers.connection;
 
-  const timeoutMs = Number(process.env.STUDIO_PROXY_TIMEOUT_MS || 15000);
+  const timeoutMs = resolveStudioProxyTimeoutMs();
   const proxyReq = http.request(target.href, {
     method: req.method,
     headers,
@@ -411,4 +436,6 @@ module.exports = {
   isAllowedOrigin,
   isWriteAuthorized,
   corsHeadersFor,
+  DEFAULT_STUDIO_PROXY_TIMEOUT_MS,
+  resolveStudioProxyTimeoutMs,
 };
