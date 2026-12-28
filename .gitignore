@@ -6,6 +6,7 @@ __pycache__/
 .venv/
 *.part
 *.tmp
+config/demucs-audio-stage.json
 .claude/
 *.key
 orchestrator.key
