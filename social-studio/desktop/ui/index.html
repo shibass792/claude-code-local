@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; media-src studio-media:; style-src 'self'; script-src 'self'" />
+    <title>ShiBass Social Studio</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <span class="brand-mark">SHIBASS</span>
+          <span class="brand-sub">SOCIAL STUDIO</span>
+        </div>
+
+        <nav class="nav">
+          <button class="nav-item is-active" data-tab="approval">
+            <span class="nav-label">תור אישורים</span>
+            <span class="badge" id="pending-count">0</span>
+          </button>
+          <button class="nav-item" data-tab="radar">
+            <span class="nav-label">רדאר השראה</span>
+            <span class="badge" id="ideas-count">0</span>
+          </button>
+          <button class="nav-item" data-tab="create">
+            <span class="nav-label">יצירת סרטון</span>
+          </button>
+          <button class="nav-item" data-tab="connections">
+            <span class="nav-label">חיבורי רשת</span>
+          </button>
+          <button class="nav-item" data-tab="history">
+            <span class="nav-label">היסטוריה</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-foot">
+          <div class="health" id="health-encoder"><i class="dot"></i><span>מנוע רינדור</span></div>
+          <div class="health" id="health-model"><i class="dot"></i><span>מודל קופי מקומי</span></div>
+          <div class="health" id="health-meta"><i class="dot"></i><span>Instagram / Facebook</span></div>
+          <div class="health" id="health-tiktok"><i class="dot"></i><span>TikTok</span></div>
+          <div class="home-path" id="home-path"></div>
+        </div>
+      </aside>
+
+      <main class="content">
+        <!-- Approval queue -->
+        <section class="tab is-active" id="tab-approval">
+          <header class="tab-head">
+            <div>
+              <h1>תצוגה מקדימה ואישור</h1>
+              <p>שום סרטון לא עולה לרשת לפני שצפית בו ולחצת אישור</p>
+            </div>
+            <button class="btn btn-ghost" id="refresh-queue">רענן תור</button>
+          </header>
+
+          <div class="empty" id="approval-empty">
+            <h3>אין סרטונים ממתינים</h3>
+            <p>גרור טראק בלשונית "יצירת סרטון" והמערכת תכין כמה גרסאות לאישורך.</p>
+          </div>
+
+          <div class="approval" id="approval-body" hidden>
+            <div class="queue-strip" id="queue-strip"></div>
+
+            <div class="approval-grid">
+              <div class="card player-card">
+                <div class="player-frame" id="player-frame">
+                  <video id="player" controls preload="metadata" playsinline></video>
+                </div>
+                <div class="player-meta">
+                  <span id="player-format">—</span>
+                  <span id="player-template">—</span>
+                </div>
+                <div class="watch-meter">
+                  <div class="watch-bar"><span id="watch-fill"></span></div>
+                  <span class="watch-text" id="watch-text">נצפה 0%</span>
+                </div>
+                <div class="render-tabs" id="render-tabs"></div>
+                <dl class="analysis" id="analysis"></dl>
+              </div>
+
+              <div class="card details-card">
+                <div class="details-head">
+                  <h2 id="campaign-title">—</h2>
+                  <span class="chip" id="campaign-hook">—</span>
+                </div>
+
+                <div class="inspiration" id="inspiration" hidden></div>
+
+                <label class="field">
+                  <span>כיתוב בעברית</span>
+                  <textarea id="caption-he" rows="4"></textarea>
+                </label>
+
+                <label class="field">
+                  <span>English caption</span>
+                  <textarea id="caption-en" rows="4" dir="ltr"></textarea>
+                </label>
+
+                <label class="field">
+                  <span>האשטאגים</span>
+                  <input type="text" id="hashtags" dir="ltr" />
+                </label>
+
+                <div class="field">
+                  <span>פלטפורמות יעד</span>
+                  <div class="platforms" id="platforms">
+                    <label><input type="checkbox" value="instagram" /> Instagram Reels</label>
+                    <label><input type="checkbox" value="tiktok" /> TikTok</label>
+                    <label><input type="checkbox" value="facebook" /> Facebook</label>
+                    <label><input type="checkbox" value="youtube" /> YouTube Shorts</label>
+                  </div>
+                </div>
+
+                <div class="gate" id="gate"></div>
+
+                <div class="actions">
+                  <button class="btn btn-danger" id="btn-reject">דחה</button>
+                  <button class="btn btn-ghost" id="btn-rerender">רנדר מחדש</button>
+                  <button class="btn btn-ghost" id="btn-schedule" disabled>תזמן לשעת שיא</button>
+                  <button class="btn btn-primary" id="btn-approve" disabled>אשר ופרסם</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Radar -->
+        <section class="tab" id="tab-radar">
+          <header class="tab-head">
+            <div>
+              <h1>רדאר אמנים והשראה</h1>
+              <p>פוסטים שקיבלו חשיפה חריגה מול הממוצע של אותו אמן, ומה בדיוק עבד בהם</p>
+            </div>
+            <div class="head-actions">
+              <button class="btn btn-ghost" id="btn-scan">סרוק עכשיו</button>
+            </div>
+          </header>
+
+          <div class="radar-summary" id="radar-summary"></div>
+
+          <div class="watchlist-editor card">
+            <h3>רשימת מעקב</h3>
+            <div class="watchlist-add">
+              <label class="field">
+                <span>שם האמן</span>
+                <input type="text" id="artist-name" placeholder="שם האמן" />
+              </label>
+              <label class="field">
+                <span>כתובת הערוץ או הפרופיל</span>
+                <input type="text" id="artist-url" dir="ltr" placeholder="כתובת הערוץ או הפרופיל" />
+              </label>
+              <button class="btn btn-ghost" id="btn-add-artist">הוסף</button>
+            </div>
+            <div class="watchlist" id="watchlist"></div>
+          </div>
+
+          <div class="cards" id="ideas"></div>
+        </section>
+
+        <!-- Create -->
+        <section class="tab" id="tab-create">
+          <header class="tab-head">
+            <div>
+              <h1>יצירת סרטון מהמחשב</h1>
+              <p>גרור טראק, קאבר או הקלטת מסך מהדאו. הניתוח, החיתוך והקופי נעשים מקומית.</p>
+            </div>
+          </header>
+
+          <div class="dropzone" id="dropzone">
+            <h3>גרור לכאן קבצים</h3>
+            <p>WAV · MP3 · FLAC · M4A · PNG · JPG · MP4 · MOV</p>
+            <button class="btn btn-ghost" id="btn-pick">או בחר קבצים</button>
+          </div>
+
+          <div class="file-list" id="file-list"></div>
+
+          <div class="create-options card">
+            <label class="field">
+              <span>שם הטראק</span>
+              <input type="text" id="ingest-title" placeholder="נלקח משם הקובץ אם ריק" />
+            </label>
+            <label class="field">
+              <span>כמה גרסאות להכין</span>
+              <select id="ingest-count">
+                <option value="1">1</option>
+                <option value="2">2</option>
+                <option value="3" selected>3</option>
+                <option value="4">4</option>
+              </select>
+            </label>
+            <button class="btn btn-primary" id="btn-ingest" disabled>נתח, רנדר והוסף לתור</button>
+          </div>
+
+          <div class="progress-list" id="progress-list"></div>
+
+          <div class="templates card">
+            <h3>תבניות עריכה</h3>
+            <div class="template-grid" id="template-grid"></div>
+          </div>
+        </section>
+
+        <!-- Connections -->
+        <section class="tab" id="tab-connections">
+          <header class="tab-head">
+            <div>
+              <h1>חיבורי רשת ומצב המערכת</h1>
+              <p>הטוקנים נשמרים מוצפנים מקומית ולא נשלחים לשום מקום מלבד ה-API של הרשת עצמה</p>
+            </div>
+            <button class="btn btn-ghost" id="btn-refresh-status">בדוק שוב</button>
+          </header>
+
+          <div class="status-grid" id="status-grid"></div>
+
+          <div class="card token-form">
+            <h3>הוספת חיבור</h3>
+            <div class="token-row">
+              <label class="field">
+                <span>חשבון</span>
+                <select id="token-account">
+                  <option value="meta">Instagram / Facebook (Meta)</option>
+                  <option value="tiktok">TikTok</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Access token</span>
+                <input type="password" id="token-value" dir="ltr" placeholder="Access token" />
+              </label>
+            </div>
+            <div class="token-row" id="meta-extra">
+              <label class="field">
+                <span>Instagram user id</span>
+                <input type="text" id="token-ig" dir="ltr" placeholder="Instagram user id" />
+              </label>
+              <label class="field">
+                <span>Facebook page id</span>
+                <input type="text" id="token-page" dir="ltr" placeholder="Facebook page id" />
+              </label>
+            </div>
+            <button class="btn btn-ghost" id="btn-save-token">שמור מוצפן</button>
+            <p class="hint">
+              מצב TikTok הנוכחי: טיוטה בתיבת הדואר של האפליקציה. כך אפשר להוסיף סאונד טרנדי לפני הפרסום.
+            </p>
+          </div>
+        </section>
+
+        <!-- History -->
+        <section class="tab" id="tab-history">
+          <header class="tab-head">
+            <div>
+              <h1>היסטוריית פרסומים</h1>
+              <p>כל פרסום, מי אישר אותו ומתי, עם קישורים לפוסטים</p>
+            </div>
+            <button class="btn btn-ghost" id="btn-refresh-history">רענן</button>
+          </header>
+          <div class="history" id="history"></div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" hidden></div>
+    <script src="app.js"></script>
+  </body>
+</html>
