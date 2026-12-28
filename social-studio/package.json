@@ -1,0 +1,20 @@
+{
+  "name": "shibass-social-studio",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Standalone desktop studio: local video rendering, artist trend radar, human approval gate and multi-platform publishing for Instagram, TikTok, Facebook and YouTube Shorts",
+  "main": "desktop/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "studio": "node cli.js",
+    "doctor": "node cli.js doctor"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^43.0.0"
+  }
+}
