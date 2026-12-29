@@ -136,6 +136,9 @@ LAUNCH
 
 chmod +x "$LAUNCHER"
 
+# Panel icon on the same Desktop. Stdlib only; safe after Python is present.
+python3 "$SCRIPT_DIR/desktop-panel/panel_server.py" --install-desktop
+
 # ── Optional: iMessage / Screen-to-Phone tools ────────────────
 echo ""
 echo "Checking for optional iMessage phone-control tools..."
@@ -180,9 +183,12 @@ echo "║                                                  ║"
 echo "║  Model:    $MODEL_ID"
 echo "║  Server:   $SERVER_DIR/server.py"
 echo "║  Launcher: ~/Desktop/Claude Local.command"
+echo "║  Panel:    ~/Desktop/פאנל Claude Local.command"
 echo "║                                                  ║"
 echo "║  Double-click 'Claude Local' on your Desktop     ║"
 echo "║  to start coding with local AI.                  ║"
+echo "║  Double-click 'פאנל Claude Local' for status,    ║"
+echo "║  the lineup, and the demo images.                ║"
 echo "║                                                  ║"
 echo "║  Want a different fighter? See launchers/ for    ║"
 echo "║  Gemma 4 Code, Llama 70B, Browser Agent,         ║"
