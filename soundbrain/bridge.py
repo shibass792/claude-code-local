@@ -57,7 +57,10 @@ class ProjectReport:
             out = [f"{dna.get('project')} — {dna.get('fingerprint')}"]
             if self.kick:
                 out.append(f"קיק ייחוס: {Path(str(self.kick.get('path') or '')).name}")
-            out.append(f"מצאתי {len(self.basses)} באסים שמתאימים")
+            if self.basses and all(str(item.get("verdict") or "") == "weak fit" for item in self.basses):
+                out.append(f"מצאתי {len(self.basses)} באסים קרובים, אבל ההתאמה חלשה")
+            else:
+                out.append(f"מצאתי {len(self.basses)} באסים שמתאימים")
             out.append(f"מצאתי {len(self.melodies)} מלודיות מאותו Key")
             if self.chain.get("chain"):
                 out.append("שרשרת מומלצת: " + " → ".join(self.chain["chain"]))
@@ -66,7 +69,10 @@ class ProjectReport:
         out = [f"{dna.get('project')} — {dna.get('fingerprint')}"]
         if self.kick:
             out.append(f"kick reference: {Path(str(self.kick.get('path') or '')).name}")
-        out.append(f"found {len(self.basses)} basses that fit")
+        if self.basses and all(str(item.get("verdict") or "") == "weak fit" for item in self.basses):
+            out.append(f"found {len(self.basses)} close basses, but the fit is weak")
+        else:
+            out.append(f"found {len(self.basses)} basses that fit")
         if self.basses:
             best = self.basses[0]
             out.append(f"  best: {best['name']} ({best['score']:.2f}) — {best.get('verdict') or ''}".rstrip(" —"))
@@ -134,6 +140,10 @@ def build_report(
     if kick:
         report.kick = {"path": kick.get("path"), "name": kick.get("name"), "subtype": kick.get("subtype"), "file_id": kick.get("file_id")}
         partners = matcher.find_partners_for_kick(db, kick, role="bass", limit=limit)
+        # A short library can have no bass above the default cutoff. Showing the
+        # closest ones, with their verdict, is more useful than an empty report.
+        if not partners:
+            partners = matcher.find_partners_for_kick(db, kick, role="bass", limit=limit, min_score=0.0)
         report.basses = []
         for candidate in partners:
             entry = candidate.as_dict()

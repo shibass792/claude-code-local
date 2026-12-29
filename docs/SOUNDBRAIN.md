@@ -344,7 +344,8 @@ scripting against it.
 
 | route | returns |
 | --- | --- |
-| `GET /ui` | local browser panel: scan, search, project report, Brain Mode |
+| `GET /ui` | local browser panel: status, library coverage, search, kick/bass match, project report, habits, Brain Mode |
+| `GET /projects` · `GET /lookup?q=` · `GET /files?role=` · `GET /chain?instrument=` | project picker, file lookup, analysed-sound list, suggested chain |
 | `GET /doctor` | readiness report |
 | `GET /jobs` · `POST /jobs {"action":"pipeline"}` | background scan, analysis and learning |
 | `GET /health` | database path, file counts, configured roots |

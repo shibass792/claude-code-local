@@ -308,6 +308,8 @@ def suggest(
         partners = matcher.find_partners_for_kick(db, best_kick, role="bass", limit=limit, subtype=bass_subtype or None)
         if not partners and bass_subtype:
             partners = matcher.find_partners_for_kick(db, best_kick, role="bass", limit=limit)
+        if not partners:
+            partners = matcher.find_partners_for_kick(db, best_kick, role="bass", limit=limit, min_score=0.0)
         pairs = [
             {"kick": kicks[0].as_dict(), "bass": partner.as_dict()}
             for partner in partners

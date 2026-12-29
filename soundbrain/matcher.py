@@ -264,9 +264,10 @@ class Candidate:
     library: str = ""
     reasons: list[str] = field(default_factory=list)
     components: dict[str, float] = field(default_factory=dict)
+    verdict: str = ""
 
     def as_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "file_id": self.file_id,
             "path": self.path,
             "name": self.name,
@@ -279,6 +280,9 @@ class Candidate:
             "reasons": self.reasons[:6],
             "components": {k: round(v, 3) for k, v in self.components.items()},
         }
+        if self.verdict:
+            payload["verdict"] = self.verdict
+        return payload
 
 
 def _candidate(features: dict[str, Any], score: float, reasons: list[str], components: dict[str, float]) -> Candidate:
@@ -312,7 +316,9 @@ def find_partners_for_kick(
             continue
         result = match_kick_bass(kick, features)
         if result.score >= min_score:
-            out.append(_candidate(features, result.score, result.reasons, result.components))
+            candidate = _candidate(features, result.score, result.reasons, result.components)
+            candidate.verdict = result.verdict
+            out.append(candidate)
     out.sort(key=lambda c: c.score, reverse=True)
     return out[:limit]
 

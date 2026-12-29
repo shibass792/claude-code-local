@@ -14,7 +14,7 @@ from . import analyzer, brain, learner, scanner
 from .config import Config
 from .db import Database
 
-ACTIONS = ("pipeline", "scan", "analyze", "projects")
+ACTIONS = ("pipeline", "scan", "analyze", "projects", "learn")
 
 
 class JobRunner:
@@ -69,7 +69,7 @@ class JobRunner:
             if action in ("pipeline", "projects"):
                 self._set(stage="projects", detail="reading projects")
                 result["projects"] = learner.ingest_projects(db, self.cfg)
-            if action == "pipeline":
+            if action in ("pipeline", "learn"):
                 self._set(stage="learn", detail="updating Brain Mode")
                 result["brain"] = brain.observe_all(db, self.cfg)
             self._set(status="done", stage="done", detail="", result=result, finished_at=time.time())

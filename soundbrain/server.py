@@ -4,6 +4,7 @@
 
     GET  /health
     GET  /inventory                     what the scanner found, per drive
+    GET  /files?role=kick               analysed sounds for the panel pickers
     GET  /stats                         stage 5 + 6: usage shares and chains
     GET  /brain                         stage 10: the learned profile
     GET  /suggest?bpm=145&key=F# minor  a starting point in your own style
@@ -98,6 +99,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             with self.db.lock:
                 payload = handler(params)
+                self.db.commit()
             self._send(payload)
         except FileNotFoundError as exc:
             self._send({"error": str(exc)}, 404)
@@ -138,6 +140,7 @@ class _Handler(BaseHTTPRequestHandler):
             try:
                 with self.db.lock:
                     result = brain.like(self.db, file_id)
+                    self.db.commit()
             except Exception as exc:  # noqa: BLE001 - never take the server down
                 self._send({"error": f"{type(exc).__name__}: {exc}"}, 500)
                 return
@@ -157,7 +160,11 @@ class _Handler(BaseHTTPRequestHandler):
             "/doctor": self._doctor,
             "/jobs": lambda p: self.jobs.snapshot(),
             "/inventory": lambda p: scanner.inventory(self.db),
-            "/stats": lambda p: learner.summary(self.db),
+            "/files": self._files,
+            "/stats": self._stats,
+            "/projects": self._projects,
+            "/chain": self._chain,
+            "/lookup": self._lookup,
             "/brain": self._brain,
             "/timeline": lambda p: brain.timeline(self.db, self._int(p, "limit", 20)),
             "/suggest": lambda p: brain.suggest(
@@ -183,6 +190,100 @@ class _Handler(BaseHTTPRequestHandler):
         if not Path(path).exists():
             raise FileNotFoundError(f"no such file: {path}")
         return path
+
+    def _stats(self, params: dict[str, str]) -> Any:
+        data = learner.summary(self.db)
+        data["lines"] = learner.report_lines(data, lang=params.get("lang", "en"))
+        return data
+
+    def _projects(self, params: dict[str, str]) -> Any:
+        limit = self._int(params, "limit", 40)
+        rows = self.db.projects()[:limit]
+        projects = [
+            {
+                "name": row["name"],
+                "path": row["path"],
+                "daw": row["daw"],
+                "bpm": row["bpm"],
+                "key": row["musical_key"],
+            }
+            for row in rows
+        ]
+        return {"count": len(projects), "projects": projects}
+
+    def _chain(self, params: dict[str, str]) -> Any:
+        instrument = (params.get("instrument") or "").strip()
+        if not instrument:
+            raise ValueError("the 'instrument' parameter is required")
+        return learner.suggest_chain(self.db, instrument)
+
+    def _files(self, params: dict[str, str]) -> Any:
+        role = (params.get("role") or "").strip() or None
+        query = (params.get("q") or "").strip().lower()
+        limit = self._int(params, "limit", 40)
+        items: list[dict[str, Any]] = []
+        for features in self.db.iter_analyzed(role=role):
+            name = str(features.get("name") or "")
+            path = str(features.get("path") or "")
+            if query and query not in name.lower() and query not in path.lower():
+                continue
+            items.append(
+                {
+                    "file_id": int(features.get("file_id") or 0),
+                    "name": name,
+                    "path": path,
+                    "role": features.get("role"),
+                    "subtype": features.get("subtype"),
+                    "key": features.get("musical_key"),
+                    "bpm": features.get("bpm"),
+                    "library": features.get("library"),
+                }
+            )
+        items.sort(key=lambda item: str(item["name"]).lower())
+        return {"count": len(items[:limit]), "files": items[:limit]}
+
+    def _lookup(self, params: dict[str, str]) -> Any:
+        if params.get("file_id"):
+            features = self.db.analysis(int(params["file_id"]))
+            row = self.db.conn.execute("SELECT * FROM files WHERE id=?", (int(params["file_id"]),)).fetchone()
+            if row is None or not features:
+                raise FileNotFoundError(f"no analysis for file_id {params['file_id']}")
+            return {
+                "file_id": int(row["id"]),
+                "path": row["path"],
+                "name": row["name"],
+                "role": features.get("role"),
+                "subtype": features.get("subtype"),
+                "key": features.get("musical_key"),
+                "bpm": features.get("bpm"),
+            }
+        query = (params.get("q") or params.get("path") or "").strip()
+        if not query:
+            raise ValueError("the 'q' parameter is required")
+        row = self.db.file_by_path(query)
+        if row is None and Path(query).exists():
+            row = self.db.file_by_path(str(Path(query).resolve()))
+        if row is None:
+            row = self.db.conn.execute(
+                """SELECT * FROM files
+                   WHERE kind='audio' AND missing=0 AND (path LIKE ? OR name LIKE ?)
+                   ORDER BY name LIMIT 1""",
+                (f"%{query}%", f"%{query}%"),
+            ).fetchone()
+        if row is None:
+            raise FileNotFoundError(f"not indexed: {query}")
+        features = self.db.analysis(int(row["id"]))
+        if not features:
+            raise FileNotFoundError(f"indexed but not analysed yet: {row['path']}")
+        return {
+            "file_id": int(row["id"]),
+            "path": row["path"],
+            "name": row["name"],
+            "role": features.get("role"),
+            "subtype": features.get("subtype"),
+            "key": features.get("musical_key"),
+            "bpm": features.get("bpm"),
+        }
 
     def _doctor(self, params: dict[str, str]) -> Any:
         report = doctor.diagnose(self.cfg, self.db)
@@ -246,8 +347,17 @@ class _Handler(BaseHTTPRequestHandler):
     def _match(self, params: dict[str, str]) -> Any:
         seed = self._seed(params)
         role = params.get("role", "bass")
+        try:
+            min_score = float(params["min_score"]) if params.get("min_score") not in (None, "") else 0.0
+        except ValueError:
+            min_score = 0.0
         candidates = matcher.find_partners_for_kick(
-            self.db, seed, role=role, limit=self._int(params, "limit", 25), subtype=params.get("subtype")
+            self.db,
+            seed,
+            role=role,
+            limit=self._int(params, "limit", 25),
+            subtype=params.get("subtype"),
+            min_score=min_score,
         )
         return {"seed": {"path": seed.get("path"), "role": seed.get("role")}, "role": role, "count": len(candidates), "results": [c.as_dict() for c in candidates]}
 

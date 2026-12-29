@@ -70,7 +70,17 @@ def _next_step(counts: dict[str, int], pending_audio: int, roots: list[dict[str,
         return "python -m soundbrain analyze"
     if counts.get("project") and not counts.get("projects"):
         return "python -m soundbrain projects"
-    return "python -m soundbrain serve   then open http://127.0.0.1:8770/ui"
+    return "open the local panel at /ui"
+
+
+def _next_step_he(step: str) -> str:
+    return {
+        "connect the studio drives, then run: python -m soundbrain init": "חבר את כונני האולפן, ואז הרץ python -m soundbrain init",
+        "python -m soundbrain pipeline": "הרץ סריקה, ניתוח ולמידה מהפאנל, או python -m soundbrain pipeline",
+        "python -m soundbrain analyze": "יש קבצים שממתינים לניתוח. לחץ ניתוח אודיו בפאנל",
+        "python -m soundbrain projects": "יש פרויקטים שעדיין לא נקראו. לחץ קריאת פרויקטים בפאנל",
+        "open the local panel at /ui": "הפאנל כבר פתוח. אפשר לסרוק, לחפש ולבדוק התאמות",
+    }.get(step, step)
 
 
 def lines(report: dict[str, Any], lang: str = "en") -> list[str]:
@@ -97,7 +107,7 @@ def lines(report: dict[str, Any], lang: str = "en") -> list[str]:
             out.extend(f"    - {item}" for item in report["problems"])
         else:
             out.append("  הכל מוכן להרצה מקומית")
-        out.append(f"  הצעד הבא: {report['next']}")
+        out.append(f"  הצעד הבא: {_next_step_he(str(report['next']))}")
         return out
 
     out = [

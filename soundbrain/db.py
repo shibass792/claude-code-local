@@ -181,7 +181,7 @@ class Database:
     # failing immediately with ``database is locked``.
     CONNECT_TIMEOUT_SEC = 60.0
     BUSY_TIMEOUT_MS = 60_000
-    LOCK_RETRIES = 8
+    LOCK_RETRIES = 2
 
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -555,6 +555,9 @@ class Database:
             "INSERT INTO brain_events(created_at, kind, subject, payload) VALUES(?,?,?,?)",
             (time.time(), kind, subject, json.dumps(payload) if payload is not None else None),
         )
+        # A like or an observe writes this row after the profile commit. Leaving
+        # it open keeps the write lock and blocks the next panel job.
+        self.conn.commit()
 
     def events(self, kind: str | None = None, limit: int = 200) -> list[sqlite3.Row]:
         sql = "SELECT * FROM brain_events WHERE 1=1"

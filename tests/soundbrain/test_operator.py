@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -62,6 +63,12 @@ def test_panel_and_background_pipeline(tmp_path: Path, library: Path, projects_d
             html = response.read().decode("utf-8")
         assert "SoundBrain" in html
         assert "סרוק, נתח ולמד" in html
+        assert "התאמה" in html
+        assert "הרגלים" in html
+        assert "באס כמו Astrix" in html
+        assert "סאונדים שנותחו" in html
+        assert "סף ציון" in html
+        assert "חסר בכיסוי" in html
 
         request = urllib.request.Request(
             base + "/jobs",
@@ -87,6 +94,52 @@ def test_panel_and_background_pipeline(tmp_path: Path, library: Path, projects_d
         assert report["ok"] is True
         assert report["counts"]["audio"] == 8
         assert report["pending_audio"] == 0
+
+        with urllib.request.urlopen(base + "/projects", timeout=10) as response:
+            projects = json.loads(response.read().decode("utf-8"))
+        assert projects["count"] >= 1
+        with urllib.request.urlopen(base + "/lookup?q=" + urllib.parse.quote("Kick FullOn"), timeout=10) as response:
+            found = json.loads(response.read().decode("utf-8"))
+        assert found["role"] == "kick"
+        with urllib.request.urlopen(base + "/files?role=kick", timeout=10) as response:
+            files = json.loads(response.read().decode("utf-8"))
+        assert files["count"] >= 1
+        assert files["files"][0]["role"] == "kick"
+        with urllib.request.urlopen(base + "/lookup?file_id=" + str(files["files"][0]["file_id"]), timeout=10) as response:
+            by_id = json.loads(response.read().decode("utf-8"))
+        assert by_id["file_id"] == files["files"][0]["file_id"]
+        with urllib.request.urlopen(base + "/chain?instrument=Serum", timeout=10) as response:
+            chain = json.loads(response.read().decode("utf-8"))
+        assert "chain" in chain
+        with urllib.request.urlopen(base + "/stats?lang=he", timeout=10) as response:
+            stats = json.loads(response.read().decode("utf-8"))
+        assert stats["lines"]
+
+        like = urllib.request.Request(
+            base + "/like",
+            data=json.dumps({"file_id": found["file_id"]}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(like, timeout=10) as response:
+            assert json.loads(response.read().decode("utf-8"))["ok"] is True
+        again = urllib.request.Request(
+            base + "/jobs",
+            data=json.dumps({"action": "analyze"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(again, timeout=10) as response:
+            assert response.status == 202
+        deadline = time.time() + 30
+        state = {}
+        while time.time() < deadline:
+            with urllib.request.urlopen(base + "/jobs", timeout=10) as response:
+                state = json.loads(response.read().decode("utf-8"))
+            if state.get("status") in ("done", "error"):
+                break
+            time.sleep(0.2)
+        assert state.get("status") == "done", state
     finally:
         httpd.shutdown()
         httpd.server_close()
