@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "soundbrain"
+version = "1.0.0"
+description = "Local studio knowledge engine for samples, presets and DAW projects"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+audio = ["soundfile>=0.12"]
+
+[project.scripts]
+soundbrain = "soundbrain.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["soundbrain*"]
+
+[tool.setuptools.package-data]
+soundbrain = ["ui.html", "data/*.json"]

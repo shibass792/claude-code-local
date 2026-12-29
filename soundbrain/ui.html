@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SoundBrain</title>
+  <style>
+    :root { color-scheme: dark; --bg:#101218; --card:#1a1e28; --line:#2d3544; --gold:#d7a441; --muted:#9aa3b2; --text:#ece8e1; --ok:#8fbf88; --miss:#f0b4a8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", Tahoma, sans-serif; background: var(--bg); color: var(--text); }
+    header { padding: 18px 20px 8px; border-bottom: 1px solid var(--line); }
+    h1 { margin: 0; font-size: 1.45rem; }
+    .lead { margin: 4px 0 0; color: var(--muted); }
+    nav { display: flex; gap: 6px; flex-wrap: wrap; padding: 12px 20px; }
+    nav button { background: #242a36; color: var(--text); }
+    nav button.active { background: var(--gold); color: #1a1408; }
+    main { padding: 0 20px 40px; max-width: 1100px; }
+    section.panel { display: none; }
+    section.panel.active { display: block; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 12px 0; }
+    h2 { margin: 0 0 8px; font-size: 1.05rem; }
+    h3 { margin: 14px 0 6px; font-size: 0.95rem; color: #d8d2c6; }
+    label { display: block; margin: 8px 0 4px; color: #c9c4b8; }
+    input, select, button { font: inherit; }
+    input, select { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid #3a4354; background: #12141a; color: inherit; }
+    button { margin-top: 8px; padding: 8px 12px; border: 0; border-radius: 8px; background: var(--gold); color: #1a1408; cursor: pointer; }
+    button.secondary { background: #2c3340; color: var(--text); }
+    button.small { margin: 4px 0 0 6px; padding: 4px 8px; font-size: 0.85rem; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; }
+    .row > div { flex: 1 1 160px; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+    .chips button { margin: 0; background: #2c3340; color: var(--text); }
+    .muted { color: var(--muted); }
+    .item { border-top: 1px solid var(--line); padding: 8px 0; }
+    .item:first-child { border-top: 0; }
+    .score { color: var(--gold); font-variant-numeric: tabular-nums; }
+    pre { white-space: pre-wrap; background: #12141a; padding: 10px; border-radius: 8px; margin: 8px 0 0; }
+    .warn { color: var(--miss); }
+    .ok { color: var(--ok); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 8px 0; }
+    .stat { background: #12141a; border-radius: 8px; padding: 10px; }
+    .stat b { display: block; font-size: 1.2rem; color: var(--gold); }
+    .tag { display: inline-block; margin: 2px 0 2px 6px; padding: 2px 8px; border-radius: 999px; background: #242a36; }
+    .tag.miss { color: var(--miss); }
+    .tag.ok { color: var(--ok); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>SoundBrain</h1>
+    <p class="lead">כל השלבים רצים על המחשב הזה. סריקה, חיפוש, התאמת קיק ובאס, פרויקט, הרגלים ומצב מוח.</p>
+  </header>
+  <nav id="nav">
+    <button type="button" data-panel="status" class="active">מצב</button>
+    <button type="button" data-panel="library">ספרייה</button>
+    <button type="button" data-panel="search">חיפוש</button>
+    <button type="button" data-panel="match">התאמה</button>
+    <button type="button" data-panel="project">פרויקט</button>
+    <button type="button" data-panel="habits">הרגלים</button>
+    <button type="button" data-panel="brain">מוח</button>
+  </nav>
+  <main>
+    <section class="panel active" id="status">
+      <div class="card">
+        <h2>מוכנות</h2>
+        <div class="grid" id="counts"></div>
+        <pre id="doctor">טוען…</pre>
+        <p class="muted">אם חסר כלי או כונן, הוא יופיע כאן ובלשונית ספרייה אחרי הסריקה.</p>
+        <div class="row">
+          <button type="button" data-job="scan">סריקה בלבד</button>
+          <button type="button" data-job="analyze">ניתוח אודיו</button>
+          <button type="button" data-job="projects">קריאת פרויקטים</button>
+          <button type="button" data-job="learn">למידה</button>
+          <button type="button" data-job="pipeline">סרוק, נתח ולמד</button>
+          <button type="button" class="secondary" id="refresh">רענן</button>
+        </div>
+        <pre id="job" class="muted">אין עבודה רצה</pre>
+      </div>
+    </section>
+
+    <section class="panel" id="library">
+      <div class="card">
+        <h2>מה נמצא בכוננים</h2>
+        <p class="muted">כיסוי הכלים שביקשת, ספריות הסאונד, ומה עדיין חסר אחרי הסריקה.</p>
+        <div id="inventory">טוען…</div>
+      </div>
+      <div class="card">
+        <h2>סאונדים שנותחו</h2>
+        <div class="row">
+          <div>
+            <label for="libraryRole">תפקיד</label>
+            <select id="libraryRole"><option value="">הכל</option></select>
+          </div>
+          <div>
+            <label for="libraryQuery">סינון לפי שם</label>
+            <input id="libraryQuery" placeholder="Kick, Bass, Serum…" autocomplete="off">
+          </div>
+        </div>
+        <button type="button" id="libraryBtn">הצג סאונדים</button>
+        <div id="libraryFiles"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="search">
+      <div class="card">
+        <h2>חיפוש בספרייה שלך</h2>
+        <div class="chips" id="examples">
+          <button type="button" data-q="באס כמו Astrix">באס כמו Astrix</button>
+          <button type="button" data-q="Lead כמו Ranji">Lead כמו Ranji</button>
+          <button type="button" data-q="kick שמתאים ל-145 Full On">קיק ל-145 Full On</button>
+          <button type="button" data-q="באס rolling ב-145">באס rolling ב-145</button>
+          <button type="button" data-q="פאד חם ב-F# minor">פאד חם ב-F# minor</button>
+          <button type="button" data-q="קיק fullon">קיק fullon</button>
+        </div>
+        <label for="query">שאלה</label>
+        <input id="query" value="באס rolling ב-145" autocomplete="off">
+        <div class="row">
+          <div>
+            <label for="searchLimit">כמה תוצאות</label>
+            <select id="searchLimit"><option>8</option><option selected>15</option><option>30</option></select>
+          </div>
+        </div>
+        <button type="button" id="searchBtn">חפש</button>
+        <div id="searchPlan" class="muted"></div>
+        <div id="searchOut"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="match">
+      <div class="card">
+        <h2>האם הבאס מתאים לקיק</h2>
+        <p class="muted">אפשר לבחור סאונד מהספרייה, או לכתוב שם קובץ. המפתח הוא רק חלק קטן מהציון.</p>
+        <label for="seedPick">סאונד שנותח</label>
+        <select id="seedPick"><option value="">בחר מהספרייה</option></select>
+        <label for="seed">קיק או סאונד מקור</label>
+        <input id="seed" placeholder="Kick FullOn 145" autocomplete="off">
+        <div class="row">
+          <div>
+            <label for="matchRole">לחפש</label>
+            <select id="matchRole"></select>
+          </div>
+          <div>
+            <label for="matchSubtype">סגנון, אם יש</label>
+            <select id="matchSubtype"><option value="">הכל</option></select>
+          </div>
+          <div>
+            <label for="matchScore">סף ציון</label>
+            <select id="matchScore">
+              <option value="0" selected>הצג גם התאמה חלשה</option>
+              <option value="0.35">0.35 ומעלה</option>
+              <option value="0.5">0.50 ומעלה</option>
+              <option value="0.7">0.70 ומעלה</option>
+            </select>
+          </div>
+        </div>
+        <button type="button" id="matchBtn">מצא שותפים</button>
+        <button type="button" class="secondary" id="similarBtn">סאונדים דומים</button>
+        <div id="seedInfo" class="muted"></div>
+        <div id="matchOut"></div>
+      </div>
+      <div class="card">
+        <h2>חיפוש לפי סולם</h2>
+        <div class="row">
+          <div><label for="keyName">סולם</label><input id="keyName" value="F# minor"></div>
+          <div>
+            <label for="keyRole">תפקיד</label>
+            <select id="keyRole"><option value="">הכל</option></select>
+          </div>
+          <div><label for="keyBpm">BPM</label><input id="keyBpm" placeholder="145"></div>
+        </div>
+        <button type="button" id="keyBtn">חפש בסולם</button>
+        <div id="keyOut"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="project">
+      <div class="card">
+        <h2>מה מתאים לפרויקט</h2>
+        <label for="projectPick">פרויקטים שכבר נקראו</label>
+        <select id="projectPick"><option value="">בחר פרויקט</option></select>
+        <label for="projectPath">או נתיב לקובץ</label>
+        <input id="projectPath" placeholder="H:\Projects\Night Track.cpr" autocomplete="off">
+        <label><input type="checkbox" id="projectRefresh"> קרא את הפרויקט מחדש</label>
+        <button type="button" id="reportBtn">דוח התאמה</button>
+        <button type="button" class="secondary" id="dnaBtn">Project DNA</button>
+        <div id="projectOut"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="habits">
+      <div class="card">
+        <h2>מה אתה באמת משתמש</h2>
+        <pre id="stats">טוען…</pre>
+        <h3>כלים</h3>
+        <div class="chips" id="instrumentChips"></div>
+        <h3>שרשראות שנצפו</h3>
+        <div id="chainList"></div>
+        <label for="instrument">שרשרת אחרי כלי</label>
+        <input id="instrument" value="Serum">
+        <button type="button" id="chainBtn">הצע שרשרת</button>
+        <pre id="chainOut"></pre>
+      </div>
+    </section>
+
+    <section class="panel" id="brain">
+      <div class="card">
+        <h2>מה נלמד עד עכשיו</h2>
+        <pre id="brainProfile">טוען…</pre>
+        <div class="row">
+          <div><label for="brainBpm">BPM</label><input id="brainBpm" placeholder="מהפרופיל"></div>
+          <div><label for="brainKey">סולם</label><input id="brainKey" placeholder="מהפרופיל"></div>
+        </div>
+        <button type="button" id="suggestBtn">הצע נקודת התחלה</button>
+        <div id="suggestOut"></div>
+        <h2>ציר זמן</h2>
+        <div id="timeline"></div>
+      </div>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const panels = [...document.querySelectorAll("section.panel")];
+    const ROLES = [
+      ["kick", "קיק"], ["bass", "באס"], ["lead", "ליד"], ["pad", "פאד"], ["fx", "אפקט"],
+      ["vocal", "ווקאל"], ["snare", "סנר"], ["clap", "קלאפ"], ["hat", "האט"], ["perc", "פרקשן"],
+      ["cymbal", "מצילה"], ["pluck", "פלאק"], ["chord", "אקורד"], ["atmo", "אטמו"], ["loop", "לופ"]
+    ];
+    const SUBTYPES = {
+      bass: ["rolling", "offbeat", "fullon", "progressive", "dark", "goa", "reese", "sub", "acid"],
+      lead: ["acid", "morning", "screamer", "pluck", "arp", "supersaw", "vocalchop", "goa"],
+      kick: ["fullon", "progressive", "goa", "hitech", "dark", "techno", "house", "trance"],
+      pad: ["warm", "dark", "cinematic", "choir", "evolving", "drone"],
+      fx: ["riser", "downlifter", "impact", "whoosh", "zap", "glitch", "reverse", "atmo"]
+    };
+    const WHY = {
+      "projects observed": "פרויקטים נלמדו",
+      "you use ": "הכלי שבו אתה משתמש הכי הרבה: ",
+      " most often": "",
+      "your usual tempo is ": "הטמפו הרגיל שלך הוא ",
+      "your usual key is ": "הסולם הרגיל שלך הוא ",
+      "no tempo preference learned yet": "עדיין לא נלמד טמפו מועדף",
+      "no key preference learned yet": "עדיין לא נלמד סולם מועדף",
+      "no instrument yet": "עדיין אין כלי מועדף"
+    };
+
+    async function api(path, options) {
+      const response = await fetch(path, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || response.statusText);
+      return data;
+    }
+
+    function text(value) {
+      return escapeHtml(value == null || value === "" ? "—" : String(value));
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      }[ch]));
+    }
+
+    function showError(id, err) {
+      $(id).innerHTML = `<p class="warn">${escapeHtml(err.message || err)}</p>`;
+    }
+
+    function fillRoles(select, withAll) {
+      select.innerHTML = (withAll ? `<option value="">הכל</option>` : "") +
+        ROLES.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+    }
+
+    function fillSubtypes(role) {
+      const list = SUBTYPES[role] || [];
+      $("matchSubtype").innerHTML = `<option value="">הכל</option>` +
+        list.map((name) => `<option value="${name}">${name}</option>`).join("");
+    }
+
+    function resultList(target, items, emptyText) {
+      const box = $(target);
+      if (!items || !items.length) {
+        box.innerHTML = emptyText ? `<p class="muted">${escapeHtml(emptyText)}</p>` : "";
+        return;
+      }
+      box.innerHTML = items.map((item) => {
+        const reasons = (item.reasons || []).slice(0, 3).map((line) => `<div class="muted">${escapeHtml(line)}</div>`).join("");
+        const like = item.file_id ? `<button type="button" class="small secondary" data-like="${escapeHtml(item.file_id)}">אהבתי</button>` : "";
+        const similar = item.file_id ? `<button type="button" class="small secondary" data-similar="${escapeHtml(item.file_id)}">דומים</button>` : "";
+        const use = item.file_id ? `<button type="button" class="small secondary" data-seed="${escapeHtml(item.file_id)}" data-name="${text(item.name)}">התאם לזה</button>` : "";
+        return `<div class="item">
+          <div><span class="score">${Number(item.score || 0).toFixed(3)}</span> ${text(item.name)}
+            <span class="muted">[${text(item.role)}/${text(item.subtype)}] ${text(item.key)} ${item.bpm ? Math.round(item.bpm) + " BPM" : ""}</span></div>
+          <div class="muted">${text(item.library || item.path)}</div>
+          ${item.verdict ? `<div>${escapeHtml(item.verdict)}</div>` : ""}
+          ${reasons}${like}${similar}${use}
+        </div>`;
+      }).join("");
+    }
+
+    function hebrewWhy(line) {
+      let out = String(line || "");
+      Object.entries(WHY).forEach(([from, to]) => { out = out.replace(from, to); });
+      return out.replace("1 projects", "1 פרויקטים");
+    }
+
+    async function refreshDoctor() {
+      const [report, health] = await Promise.all([api("/doctor?lang=he"), api("/health")]);
+      const counts = health.counts || {};
+      $("counts").innerHTML = [
+        ["אודיו", counts.audio],
+        ["נותחו", counts.analyses],
+        ["פרויקטים", counts.projects || counts.project],
+        ["ממתינים", report.pending_audio]
+      ].map(([label, value]) => `<div class="stat"><b>${escapeHtml(value ?? 0)}</b>${escapeHtml(label)}</div>`).join("");
+      $("doctor").textContent = (report.lines || []).join("\n");
+    }
+
+    async function refreshInventory() {
+      const data = await api("/inventory");
+      const coverage = data.coverage || {};
+      const found = Object.entries(coverage).filter(([, ok]) => ok).map(([name]) => `<span class="tag ok">${escapeHtml(name)}</span>`).join("");
+      const missing = (data.coverage_missing || []).map((name) => `<span class="tag miss">${escapeHtml(name)}</span>`).join("");
+      const drives = Object.entries(data.drives || {}).map(([drive, info]) => {
+        const kinds = Object.entries(info.kinds || {}).map(([kind, n]) => `${escapeHtml(kind)} ${escapeHtml(n)}`).join(", ");
+        return `<div class="item">${escapeHtml(drive)}: ${escapeHtml(info.files)} קבצים<div class="muted">${kinds || "—"}</div></div>`;
+      }).join("");
+      const libraries = (data.libraries || []).map((row) =>
+        `<div class="item">${text(row.library)}<span class="muted"> · ${escapeHtml(row.files)} קבצים</span></div>`).join("");
+      const tools = Object.entries(data.tools || {}).map(([kind, list]) =>
+        `<div class="item">${escapeHtml(kind)}: ${list.map((tool) => escapeHtml(tool.name) + " (" + escapeHtml(tool.hits) + ")").join(", ") || "—"}</div>`).join("");
+      $("inventory").innerHTML = `
+        <h3>נמצאו</h3>
+        <div>${found || "<span class='muted'>עדיין לא זוהה אף כלי מהרשימה.</span>"}</div>
+        <h3>חסר בכיסוי</h3>
+        <div>${missing || "<span class='ok'>כל הכלים המבוקשים נמצאו</span>"}</div>
+        <h3>כוננים</h3>
+        ${drives || "<p class='muted'>עדיין אין סריקה.</p>"}
+        <h3>ספריות</h3>
+        ${libraries || "<p class='muted'>אין עדיין ספריות אודיו.</p>"}
+        <h3>כלים שזוהו</h3>
+        ${tools || "<p class='muted'>אין כלים מזוהים.</p>"}`;
+    }
+
+    async function refreshFiles() {
+      const role = $("libraryRole").value;
+      const query = $("libraryQuery").value.trim();
+      const data = await api("/files?limit=40" + (role ? "&role=" + encodeURIComponent(role) : "") + (query ? "&q=" + encodeURIComponent(query) : ""));
+      const files = data.files || [];
+      $("libraryFiles").innerHTML = files.map((item) =>
+        `<div class="item">${text(item.name)}
+          <div class="muted">[${text(item.role)}/${text(item.subtype)}] ${text(item.key)} ${item.bpm ? Math.round(item.bpm) + " BPM" : ""} · ${text(item.library)}</div>
+          <button type="button" class="small secondary" data-like="${escapeHtml(item.file_id)}">אהבתי</button>
+          <button type="button" class="small secondary" data-similar="${escapeHtml(item.file_id)}">דומים</button>
+          <button type="button" class="small secondary" data-seed="${escapeHtml(item.file_id)}" data-name="${text(item.name)}">התאם לזה</button>
+        </div>`).join("") || "<p class='muted'>אין סאונדים מנותחים עדיין.</p>";
+
+      const kicks = await api("/files?role=kick&limit=40");
+      const all = await api("/files?limit=80");
+      const options = (all.files || []).map((item) =>
+        `<option value="${escapeHtml(item.file_id)}" data-name="${text(item.name)}">${text(item.name)} · ${text(item.role)}</option>`).join("");
+      $("seedPick").innerHTML = `<option value="">בחר מהספרייה</option>` + options;
+      if (!$("seed").value && (kicks.files || [])[0]) {
+        $("seed").value = kicks.files[0].name;
+      }
+      const selected = (all.files || []).find((item) => item.name === $("seed").value);
+      if (selected) $("seedPick").value = String(selected.file_id);
+    }
+
+    async function refreshProjects() {
+      const data = await api("/projects");
+      const pick = $("projectPick");
+      pick.innerHTML = `<option value="">בחר פרויקט</option>` + (data.projects || []).map((project) =>
+        `<option value="${escapeHtml(project.path)}">${escapeHtml(project.name)} · ${text(project.daw)} · ${escapeHtml(project.bpm || "?")} BPM · ${text(project.key)}</option>`
+      ).join("");
+    }
+
+    async function refreshStats() {
+      const data = await api("/stats?lang=he");
+      $("stats").textContent = (data.lines || []).join("\n") || "אין עדיין פרויקטים שנקראו.";
+      const instruments = data.instrument_share || [];
+      $("instrumentChips").innerHTML = instruments.map((item) =>
+        `<button type="button" data-instrument="${escapeHtml(item.name)}">${escapeHtml(item.name)} · ${Math.round((item.share || 0) * 100)}%</button>`
+      ).join("") || "<span class='muted'>אין עדיין כלים שנלמדו.</span>";
+      const chains = ((data.chains || {}).chains || []).slice(0, 8);
+      $("chainList").innerHTML = chains.map((item) =>
+        `<div class="item">${text(item.chain)}<div class="muted">${item.uses || 0} שימושים</div></div>`
+      ).join("") || "<p class='muted'>אין עדיין שרשראות.</p>";
+    }
+
+    async function refreshBrain() {
+      const profile = await api("/brain?lang=he");
+      $("brainProfile").textContent = (profile.lines || []).join("\n") || "עדיין לא נלמד אף פרויקט";
+      const timeline = await api("/timeline?limit=8");
+      $("timeline").innerHTML = (timeline || []).map((entry) =>
+        `<div class="item">${text(entry.project)}<div class="muted">${text(entry.fingerprint)}</div></div>`
+      ).join("") || "<p class='muted'>אין עדיין ציר זמן.</p>";
+    }
+
+    async function pollJob() {
+      const job = await api("/jobs");
+      if (job.status === "idle") {
+        $("job").textContent = "אין עבודה רצה";
+        return;
+      }
+      const result = job.result ? " · " + Object.keys(job.result).join(", ") : "";
+      $("job").textContent = [job.status, job.stage, job.detail].filter(Boolean).join(" · ") + result;
+      if (job.status === "running") setTimeout(pollJob, 1000);
+      else await refreshAll();
+    }
+
+    async function refreshAll() {
+      await refreshDoctor();
+      await refreshInventory();
+      await refreshProjects();
+      await refreshStats();
+      await refreshBrain();
+      await refreshFiles();
+    }
+
+    fillRoles($("matchRole"), false);
+    fillRoles($("keyRole"), true);
+    fillRoles($("libraryRole"), true);
+    $("matchRole").value = "bass";
+    fillSubtypes("bass");
+
+    document.getElementById("nav").onclick = (event) => {
+      const button = event.target.closest("button[data-panel]");
+      if (!button) return;
+      document.querySelectorAll("#nav button").forEach((item) => item.classList.toggle("active", item === button));
+      panels.forEach((panel) => panel.classList.toggle("active", panel.id === button.dataset.panel));
+    };
+
+    document.querySelectorAll("[data-job]").forEach((button) => {
+      button.onclick = async () => {
+        try {
+          await api("/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: button.dataset.job }) });
+          pollJob();
+        } catch (err) { $("job").textContent = err.message; }
+      };
+    });
+
+    $("refresh").onclick = () => refreshAll().catch((err) => { $("doctor").textContent = err.message; });
+    $("libraryBtn").onclick = () => refreshFiles().catch((err) => showError("libraryFiles", err));
+    $("libraryRole").onchange = () => refreshFiles().catch((err) => showError("libraryFiles", err));
+    $("matchRole").onchange = () => fillSubtypes($("matchRole").value);
+    $("seedPick").onchange = () => {
+      const option = $("seedPick").selectedOptions[0];
+      if (option && option.dataset.name) $("seed").value = option.dataset.name;
+    };
+    $("examples").onclick = (event) => {
+      const button = event.target.closest("button[data-q]");
+      if (!button) return;
+      $("query").value = button.dataset.q;
+      $("searchBtn").click();
+    };
+    $("instrumentChips").onclick = (event) => {
+      const button = event.target.closest("button[data-instrument]");
+      if (!button) return;
+      $("instrument").value = button.dataset.instrument;
+      $("chainBtn").click();
+    };
+
+    $("searchBtn").onclick = async () => {
+      try {
+        const result = await api("/search?limit=" + $("searchLimit").value + "&q=" + encodeURIComponent($("query").value));
+        const plan = result.plan || {};
+        const bits = [
+          plan.role && ("תפקיד " + plan.role),
+          plan.subtype && ("סגנון " + plan.subtype),
+          plan.bpm && (Math.round(plan.bpm) + " BPM"),
+          plan.key,
+          plan.reference && ("ייחוס " + plan.reference)
+        ].filter(Boolean);
+        $("searchPlan").innerHTML = (bits.length ? `<p>הבנתי: ${escapeHtml(bits.join(" · "))}</p>` : "") +
+          (plan.notes || []).map((line) => `<div>${escapeHtml(line)}</div>`).join("");
+        resultList("searchOut", result.results, "אין תוצאות. קודם צריך לסרוק ולנתח.");
+      } catch (err) { showError("searchOut", err); }
+    };
+
+    async function resolveSeed() {
+      const picked = $("seedPick").value;
+      const option = $("seedPick").selectedOptions[0];
+      if (picked && option && option.dataset.name === $("seed").value) {
+        return api("/lookup?file_id=" + encodeURIComponent(picked));
+      }
+      return api("/lookup?q=" + encodeURIComponent($("seed").value));
+    }
+
+    $("matchBtn").onclick = async () => {
+      try {
+        const seed = await resolveSeed();
+        $("seedInfo").textContent = `${seed.name} · ${seed.role || "—"}/${seed.subtype || "—"} · ${seed.key || "—"} ${seed.bpm ? Math.round(seed.bpm) + " BPM" : ""}`;
+        const subtype = $("matchSubtype").value ? "&subtype=" + encodeURIComponent($("matchSubtype").value) : "";
+        const result = await api(`/match?file_id=${seed.file_id}&role=${$("matchRole").value}&min_score=${$("matchScore").value}${subtype}`);
+        resultList("matchOut", result.results, "לא נמצאו שותפים. ודא שהקובץ נותח ושיש סאונדים מהתפקיד שנבחר.");
+      } catch (err) { showError("matchOut", err); }
+    };
+
+    $("similarBtn").onclick = async () => {
+      try {
+        const seed = await resolveSeed();
+        $("seedInfo").textContent = `${seed.name} · ${seed.role || "—"}/${seed.subtype || "—"}`;
+        const result = await api(`/similar?file_id=${seed.file_id}`);
+        resultList("matchOut", result.results, "לא נמצאו סאונדים דומים.");
+      } catch (err) { showError("matchOut", err); }
+    };
+
+    $("keyBtn").onclick = async () => {
+      try {
+        const role = $("keyRole").value ? "&role=" + encodeURIComponent($("keyRole").value) : "";
+        const bpm = $("keyBpm").value ? "&bpm=" + encodeURIComponent($("keyBpm").value) : "";
+        const result = await api("/inkey?key=" + encodeURIComponent($("keyName").value) + role + bpm);
+        resultList("keyOut", result.results, "לא נמצאו סאונדים בסולם הזה.");
+      } catch (err) { showError("keyOut", err); }
+    };
+
+    function chosenProject() {
+      return $("projectPath").value.trim() || $("projectPick").value;
+    }
+
+    function refreshFlag() {
+      return $("projectRefresh").checked ? "&refresh=1" : "";
+    }
+
+    $("projectPick").onchange = () => { if ($("projectPick").value) $("projectPath").value = $("projectPick").value; };
+
+    $("reportBtn").onclick = async () => {
+      try {
+        const result = await api("/project?lang=he&path=" + encodeURIComponent(chosenProject()) + refreshFlag());
+        const lines = (result.lines || []).map((line) => `<div>${escapeHtml(line)}</div>`).join("");
+        $("projectOut").innerHTML = lines;
+        [["projectBasses", result.basses, "באסים"], ["projectMelodies", result.melodies, "מלודיות באותו סולם"], ["projectKicks", result.kicks, "קיקים חלופיים"]].forEach(([id, items, title]) => {
+          const heading = document.createElement("h3");
+          heading.textContent = title;
+          $("projectOut").appendChild(heading);
+          const holder = document.createElement("div");
+          holder.id = id;
+          $("projectOut").appendChild(holder);
+          resultList(id, (items || []).slice(0, 8), "אין מועמדים בספרייה.");
+        });
+      } catch (err) { showError("projectOut", err); }
+    };
+
+    $("dnaBtn").onclick = async () => {
+      try {
+        const dna = await api("/dna?path=" + encodeURIComponent(chosenProject()) + refreshFlag());
+        const roles = Object.entries(dna.role_breakdown || {}).map(([role, n]) => `${escapeHtml(role)} ${escapeHtml(n)}`).join(", ");
+        $("projectOut").innerHTML = `<pre>${escapeHtml(dna.fingerprint || "")}
+${escapeHtml(dna.genre || "")} · ${escapeHtml(dna.mood || "")} · ${escapeHtml(dna.bpm || "?")} BPM · ${escapeHtml(dna.key || "")} · אנרגיה ${escapeHtml(dna.energy ?? "—")}
+כלים: ${escapeHtml((dna.instrument_list || []).join(", ") || "—")}
+פלאגינים: ${escapeHtml((dna.plugin_list || []).join(", ") || "—")}
+פריסטים: ${escapeHtml((dna.preset_list || []).join(", ") || "—")}
+סמפלים: ${escapeHtml((dna.sample_list || []).join(", ") || "—")}
+שרשראות: ${escapeHtml((dna.chains || []).join(" | ") || "—")}
+תפקידים: ${roles || "—"}
+${escapeHtml((dna.notes || []).join("\n"))}</pre>`;
+      } catch (err) { showError("projectOut", err); }
+    };
+
+    $("chainBtn").onclick = async () => {
+      try {
+        const result = await api("/chain?instrument=" + encodeURIComponent($("instrument").value));
+        $("chainOut").textContent = (result.chain || []).join(" → ") + "\n" + (result.source || "");
+      } catch (err) { $("chainOut").textContent = err.message; }
+    };
+
+    $("suggestBtn").onclick = async () => {
+      try {
+        const bpm = $("brainBpm").value ? "&bpm=" + encodeURIComponent($("brainBpm").value) : "";
+        const key = $("brainKey").value ? "&key=" + encodeURIComponent($("brainKey").value) : "";
+        const result = await api("/suggest?limit=5" + bpm + key);
+        const pairs = (result.kick_bass_pairs || []).map((pair) =>
+          `<div class="item">קיק ${text(pair.kick && pair.kick.name)} + באס ${text(pair.bass && pair.bass.name)}
+            <div class="muted">${text(pair.bass && pair.bass.verdict)} ${pair.bass && pair.bass.score != null ? Number(pair.bass.score).toFixed(3) : ""}</div></div>`).join("");
+        const kicks = (result.kicks || []).map((item) => `<div class="item">קיק ${text(item.name)} · ${text(item.subtype)}</div>`).join("");
+        const leads = (result.leads || []).map((item) => `<div class="item">ליד ${text(item.name)} · ${text(item.key)}</div>`).join("");
+        $("suggestOut").innerHTML = `<p>${text(result.bpm)} BPM · ${text(result.key)} · ${text(result.instrument)}</p>
+          <p>${escapeHtml((result.chain || []).join(" → ") || "אין שרשרת")}</p>
+          <h3>זוגות קיק ובאס</h3>${pairs || "<p class='muted'>אין זוג מעל סף ההתאמה. מוצגים הקיקים שנמצאו.</p>"}
+          <h3>קיקים</h3>${kicks || "<p class='muted'>אין קיק מתאים בספרייה.</p>"}
+          <h3>לידים באותו סולם</h3>${leads || "<p class='muted'>אין ליד באותו סולם.</p>"}
+          ${(result.why || []).map((line) => `<div class="muted">${escapeHtml(hebrewWhy(line))}</div>`).join("")}`;
+      } catch (err) { showError("suggestOut", err); }
+    };
+
+    document.body.onclick = async (event) => {
+      const like = event.target.closest("[data-like]");
+      const similar = event.target.closest("[data-similar]");
+      const seed = event.target.closest("[data-seed]");
+      try {
+        if (like) {
+          await api("/like", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file_id: Number(like.dataset.like) }) });
+          like.textContent = "נשמר";
+        }
+        if (similar) {
+          const result = await api("/similar?file_id=" + similar.dataset.similar);
+          resultList("matchOut", result.results, "לא נמצאו סאונדים דומים.");
+          document.querySelector('#nav button[data-panel="match"]').click();
+        }
+        if (seed) {
+          $("seed").value = seed.dataset.name || "";
+          $("seedPick").value = seed.dataset.seed;
+          document.querySelector('#nav button[data-panel="match"]').click();
+        }
+      } catch (err) { alert(err.message); }
+    };
+
+    refreshAll().catch((err) => { $("doctor").textContent = err.message; });
+    pollJob().catch(() => {});
+  </script>
+</body>
+</html>

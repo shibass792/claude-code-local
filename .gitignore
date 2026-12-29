@@ -3,6 +3,7 @@
 *.log
 __pycache__/
 *.pyc
+*.egg-info/
 .venv/
 *.part
 *.tmp
