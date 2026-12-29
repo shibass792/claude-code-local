@@ -61,7 +61,10 @@ def test_panel_and_background_pipeline(tmp_path: Path, library: Path, projects_d
     try:
         with urllib.request.urlopen(base + "/ui", timeout=10) as response:
             html = response.read().decode("utf-8")
+            assert response.headers.get("X-Content-Type-Options") == "nosniff"
+            assert "frame-ancestors 'none'" in (response.headers.get("Content-Security-Policy") or "")
         assert "SoundBrain" in html
+        assert "escapeHtml" in html
         assert "סרוק, נתח ולמד" in html
         assert "התאמה" in html
         assert "הרגלים" in html

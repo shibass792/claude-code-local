@@ -99,7 +99,7 @@ def envelope_interlock(kick: dict[str, Any], bass: dict[str, Any]) -> tuple[floa
         return 0.5, "kick tail could not be measured"
 
     # room = how much of the kick tail has passed before the bass reaches full level
-    room = bass_attack / kick_tail if kick_tail > 0 else 0.0
+    room = bass_attack / kick_tail
     room_score = float(np.clip(room / 0.6, 0.0, 1.0))
     # a gated / rolling bass also creates room even with a fast attack
     gate_score = float(np.clip(bass_gate / 0.35, 0.0, 1.0))

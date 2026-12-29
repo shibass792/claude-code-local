@@ -16,7 +16,7 @@ from typing import Any, Callable, Iterable
 
 from . import projects as project_parsers
 from .config import Config
-from .db import Database
+from .db import Database, row_map
 
 ProgressFn = Callable[[str, int, int], None]
 
@@ -160,7 +160,8 @@ def usage_stats(db: Database, top: int = 20) -> UsageStats:
     daw_counter: Counter[str] = Counter()
     bpms: list[float] = []
 
-    for row in project_rows:
+    for raw in project_rows:
+        row = row_map(raw)
         project_id = int(row["id"])
         if row["daw"]:
             daw_counter[str(row["daw"])] += 1
@@ -173,7 +174,8 @@ def usage_stats(db: Database, top: int = 20) -> UsageStats:
 
         seen_instruments: set[str] = set()
         seen_effects: set[str] = set()
-        for item in db.project_items(project_id):
+        for raw_item in db.project_items(project_id):
+            item = row_map(raw_item)
             name = str(item["name"])
             kind = str(item["kind"])
             if kind == "instrument":

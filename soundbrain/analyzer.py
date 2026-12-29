@@ -62,12 +62,32 @@ def _slope_per_second(values: np.ndarray, times: np.ndarray) -> float:
     return slope
 
 
+def _fixed_floats(values: Any, size: int) -> list[float]:
+    """Return exactly ``size`` floats, padding with zeros and ignoring extras."""
+    out: list[float] = []
+    if values is None:
+        sequence: list[Any] = []
+    else:
+        try:
+            sequence = list(values)
+        except TypeError:
+            sequence = []
+    for item in sequence:
+        if len(out) >= size:
+            break
+        try:
+            out.append(float(item))
+        except (TypeError, ValueError):
+            out.append(0.0)
+    while len(out) < size:
+        out.append(0.0)
+    return out
+
+
 def similarity_vector(features: dict[str, Any]) -> list[float]:
     """Compact, roughly unit-scaled vector for nearest-neighbour search."""
-    mfcc = list(features.get("mfcc_mean") or [])[:13]
-    mfcc = (mfcc + [0.0] * 13)[:13]
-    contrast = list(features.get("contrast_mean") or [])[:7]
-    contrast = (contrast + [0.0] * 7)[:7]
+    mfcc = _fixed_floats(features.get("mfcc_mean"), 13)
+    contrast = _fixed_floats(features.get("contrast_mean"), 7)
     vector = [
         *[v / 40.0 for v in mfcc],
         *[v / 20.0 for v in contrast],

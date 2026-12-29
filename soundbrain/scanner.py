@@ -27,7 +27,7 @@ from .config import (
     REQUIRED_COVERAGE,
     TOOLS,
 )
-from .db import Database, FileRecord
+from .db import Database, FileRecord, row_map
 
 ProgressFn = Callable[[str, int], None]
 
@@ -175,11 +175,17 @@ def classify(path: Path, root: Path, stat: os.stat_result) -> FileRecord | None:
     )
 
 
-def _should_skip_dir(path: Path, cfg: Config) -> bool:
-    normalized = _norm(str(path))
+def _should_skip_dir(path: Path, cfg: Config, root: Path | None = None) -> bool:
     name = path.name.lower()
     if name in {n.lower() for n in cfg.skip_names}:
         return True
+    probe = path
+    if root is not None:
+        try:
+            probe = path.relative_to(root)
+        except ValueError:
+            probe = path
+    normalized = _norm(str(probe))
     return any(pattern in normalized for pattern in (p.lower() for p in cfg.skip_dirs))
 
 
@@ -202,7 +208,7 @@ def walk(root: Path, cfg: Config, stats: ScanStats | None = None) -> Iterator[tu
             try:
                 if entry.is_dir(follow_symlinks=cfg.follow_symlinks):
                     child = Path(entry.path)
-                    if _should_skip_dir(child, cfg):
+                    if _should_skip_dir(child, cfg, root):
                         if stats:
                             stats.skipped += 1
                         continue
@@ -290,7 +296,8 @@ def inventory(db: Database) -> dict[str, object]:
     tools = db.tools()
     by_kind: dict[str, list[dict[str, object]]] = {}
     found_names = set()
-    for row in tools:
+    for raw in tools:
+        row = row_map(raw)
         entry = {"name": row["name"], "hits": int(row["hits"]), "example": row["example"]}
         by_kind.setdefault(str(row["kind"] or "other"), []).append(entry)
         found_names.add(str(row["name"]))

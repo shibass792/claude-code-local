@@ -176,6 +176,11 @@ def test_feature_record_is_complete_and_json_safe(indexed: Database):
     serialised = json.dumps(features)  # must not contain NaN / Infinity
     assert "NaN" not in serialised and "Infinity" not in serialised
     assert all(math.isfinite(v) for v in features["vector"])
+    from soundbrain.analyzer import similarity_vector
+
+    short = similarity_vector({"mfcc_mean": [1.0], "contrast_mean": None})
+    assert len(short) == 30
+    assert all(math.isfinite(v) for v in short)
 
 
 def test_key_from_the_filename_is_used_only_when_the_audio_is_unsure(indexed: Database):

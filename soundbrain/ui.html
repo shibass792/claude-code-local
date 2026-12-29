@@ -251,11 +251,21 @@
     }
 
     function text(value) {
-      return value == null || value === "" ? "—" : String(value);
+      return escapeHtml(value == null || value === "" ? "—" : String(value));
+    }
+
+    function escapeHtml(value) {
+      return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+      }[ch]));
     }
 
     function showError(id, err) {
-      $(id).innerHTML = `<p class="warn">${err.message || err}</p>`;
+      $(id).innerHTML = `<p class="warn">${escapeHtml(err.message || err)}</p>`;
     }
 
     function fillRoles(select, withAll) {
@@ -272,19 +282,19 @@
     function resultList(target, items, emptyText) {
       const box = $(target);
       if (!items || !items.length) {
-        box.innerHTML = emptyText ? `<p class="muted">${emptyText}</p>` : "";
+        box.innerHTML = emptyText ? `<p class="muted">${escapeHtml(emptyText)}</p>` : "";
         return;
       }
       box.innerHTML = items.map((item) => {
-        const reasons = (item.reasons || []).slice(0, 3).map((line) => `<div class="muted">${line}</div>`).join("");
-        const like = item.file_id ? `<button type="button" class="small secondary" data-like="${item.file_id}">אהבתי</button>` : "";
-        const similar = item.file_id ? `<button type="button" class="small secondary" data-similar="${item.file_id}">דומים</button>` : "";
-        const use = item.file_id ? `<button type="button" class="small secondary" data-seed="${item.file_id}" data-name="${text(item.name)}">התאם לזה</button>` : "";
+        const reasons = (item.reasons || []).slice(0, 3).map((line) => `<div class="muted">${escapeHtml(line)}</div>`).join("");
+        const like = item.file_id ? `<button type="button" class="small secondary" data-like="${escapeHtml(item.file_id)}">אהבתי</button>` : "";
+        const similar = item.file_id ? `<button type="button" class="small secondary" data-similar="${escapeHtml(item.file_id)}">דומים</button>` : "";
+        const use = item.file_id ? `<button type="button" class="small secondary" data-seed="${escapeHtml(item.file_id)}" data-name="${text(item.name)}">התאם לזה</button>` : "";
         return `<div class="item">
           <div><span class="score">${Number(item.score || 0).toFixed(3)}</span> ${text(item.name)}
             <span class="muted">[${text(item.role)}/${text(item.subtype)}] ${text(item.key)} ${item.bpm ? Math.round(item.bpm) + " BPM" : ""}</span></div>
           <div class="muted">${text(item.library || item.path)}</div>
-          ${item.verdict ? `<div>${item.verdict}</div>` : ""}
+          ${item.verdict ? `<div>${escapeHtml(item.verdict)}</div>` : ""}
           ${reasons}${like}${similar}${use}
         </div>`;
       }).join("");
@@ -304,23 +314,23 @@
         ["נותחו", counts.analyses],
         ["פרויקטים", counts.projects || counts.project],
         ["ממתינים", report.pending_audio]
-      ].map(([label, value]) => `<div class="stat"><b>${value ?? 0}</b>${label}</div>`).join("");
+      ].map(([label, value]) => `<div class="stat"><b>${escapeHtml(value ?? 0)}</b>${escapeHtml(label)}</div>`).join("");
       $("doctor").textContent = (report.lines || []).join("\n");
     }
 
     async function refreshInventory() {
       const data = await api("/inventory");
       const coverage = data.coverage || {};
-      const found = Object.entries(coverage).filter(([, ok]) => ok).map(([name]) => `<span class="tag ok">${name}</span>`).join("");
-      const missing = (data.coverage_missing || []).map((name) => `<span class="tag miss">${name}</span>`).join("");
+      const found = Object.entries(coverage).filter(([, ok]) => ok).map(([name]) => `<span class="tag ok">${escapeHtml(name)}</span>`).join("");
+      const missing = (data.coverage_missing || []).map((name) => `<span class="tag miss">${escapeHtml(name)}</span>`).join("");
       const drives = Object.entries(data.drives || {}).map(([drive, info]) => {
-        const kinds = Object.entries(info.kinds || {}).map(([kind, n]) => `${kind} ${n}`).join(", ");
-        return `<div class="item">${drive}: ${info.files} קבצים<div class="muted">${kinds || "—"}</div></div>`;
+        const kinds = Object.entries(info.kinds || {}).map(([kind, n]) => `${escapeHtml(kind)} ${escapeHtml(n)}`).join(", ");
+        return `<div class="item">${escapeHtml(drive)}: ${escapeHtml(info.files)} קבצים<div class="muted">${kinds || "—"}</div></div>`;
       }).join("");
       const libraries = (data.libraries || []).map((row) =>
-        `<div class="item">${text(row.library)}<span class="muted"> · ${row.files} קבצים</span></div>`).join("");
+        `<div class="item">${text(row.library)}<span class="muted"> · ${escapeHtml(row.files)} קבצים</span></div>`).join("");
       const tools = Object.entries(data.tools || {}).map(([kind, list]) =>
-        `<div class="item">${kind}: ${list.map((tool) => tool.name + " (" + tool.hits + ")").join(", ") || "—"}</div>`).join("");
+        `<div class="item">${escapeHtml(kind)}: ${list.map((tool) => escapeHtml(tool.name) + " (" + escapeHtml(tool.hits) + ")").join(", ") || "—"}</div>`).join("");
       $("inventory").innerHTML = `
         <h3>נמצאו</h3>
         <div>${found || "<span class='muted'>עדיין לא זוהה אף כלי מהרשימה.</span>"}</div>
@@ -342,15 +352,15 @@
       $("libraryFiles").innerHTML = files.map((item) =>
         `<div class="item">${text(item.name)}
           <div class="muted">[${text(item.role)}/${text(item.subtype)}] ${text(item.key)} ${item.bpm ? Math.round(item.bpm) + " BPM" : ""} · ${text(item.library)}</div>
-          <button type="button" class="small secondary" data-like="${item.file_id}">אהבתי</button>
-          <button type="button" class="small secondary" data-similar="${item.file_id}">דומים</button>
-          <button type="button" class="small secondary" data-seed="${item.file_id}" data-name="${text(item.name)}">התאם לזה</button>
+          <button type="button" class="small secondary" data-like="${escapeHtml(item.file_id)}">אהבתי</button>
+          <button type="button" class="small secondary" data-similar="${escapeHtml(item.file_id)}">דומים</button>
+          <button type="button" class="small secondary" data-seed="${escapeHtml(item.file_id)}" data-name="${text(item.name)}">התאם לזה</button>
         </div>`).join("") || "<p class='muted'>אין סאונדים מנותחים עדיין.</p>";
 
       const kicks = await api("/files?role=kick&limit=40");
       const all = await api("/files?limit=80");
       const options = (all.files || []).map((item) =>
-        `<option value="${item.file_id}" data-name="${text(item.name)}">${text(item.name)} · ${text(item.role)}</option>`).join("");
+        `<option value="${escapeHtml(item.file_id)}" data-name="${text(item.name)}">${text(item.name)} · ${text(item.role)}</option>`).join("");
       $("seedPick").innerHTML = `<option value="">בחר מהספרייה</option>` + options;
       if (!$("seed").value && (kicks.files || [])[0]) {
         $("seed").value = kicks.files[0].name;
@@ -363,7 +373,7 @@
       const data = await api("/projects");
       const pick = $("projectPick");
       pick.innerHTML = `<option value="">בחר פרויקט</option>` + (data.projects || []).map((project) =>
-        `<option value="${project.path}">${project.name} · ${text(project.daw)} · ${project.bpm || "?"} BPM · ${text(project.key)}</option>`
+        `<option value="${escapeHtml(project.path)}">${escapeHtml(project.name)} · ${text(project.daw)} · ${escapeHtml(project.bpm || "?")} BPM · ${text(project.key)}</option>`
       ).join("");
     }
 
@@ -372,7 +382,7 @@
       $("stats").textContent = (data.lines || []).join("\n") || "אין עדיין פרויקטים שנקראו.";
       const instruments = data.instrument_share || [];
       $("instrumentChips").innerHTML = instruments.map((item) =>
-        `<button type="button" data-instrument="${item.name}">${item.name} · ${Math.round((item.share || 0) * 100)}%</button>`
+        `<button type="button" data-instrument="${escapeHtml(item.name)}">${escapeHtml(item.name)} · ${Math.round((item.share || 0) * 100)}%</button>`
       ).join("") || "<span class='muted'>אין עדיין כלים שנלמדו.</span>";
       const chains = ((data.chains || {}).chains || []).slice(0, 8);
       $("chainList").innerHTML = chains.map((item) =>
@@ -461,11 +471,11 @@
           plan.role && ("תפקיד " + plan.role),
           plan.subtype && ("סגנון " + plan.subtype),
           plan.bpm && (Math.round(plan.bpm) + " BPM"),
-          plan.key && plan.key,
+          plan.key,
           plan.reference && ("ייחוס " + plan.reference)
         ].filter(Boolean);
-        $("searchPlan").innerHTML = (bits.length ? `<p>הבנתי: ${bits.join(" · ")}</p>` : "") +
-          (plan.notes || []).map((line) => `<div>${line}</div>`).join("");
+        $("searchPlan").innerHTML = (bits.length ? `<p>הבנתי: ${escapeHtml(bits.join(" · "))}</p>` : "") +
+          (plan.notes || []).map((line) => `<div>${escapeHtml(line)}</div>`).join("");
         resultList("searchOut", result.results, "אין תוצאות. קודם צריך לסרוק ולנתח.");
       } catch (err) { showError("searchOut", err); }
     };
@@ -482,7 +492,7 @@
     $("matchBtn").onclick = async () => {
       try {
         const seed = await resolveSeed();
-        $("seedInfo").textContent = `${seed.name} · ${text(seed.role)}/${text(seed.subtype)} · ${text(seed.key)} ${seed.bpm ? Math.round(seed.bpm) + " BPM" : ""}`;
+        $("seedInfo").textContent = `${seed.name} · ${seed.role || "—"}/${seed.subtype || "—"} · ${seed.key || "—"} ${seed.bpm ? Math.round(seed.bpm) + " BPM" : ""}`;
         const subtype = $("matchSubtype").value ? "&subtype=" + encodeURIComponent($("matchSubtype").value) : "";
         const result = await api(`/match?file_id=${seed.file_id}&role=${$("matchRole").value}&min_score=${$("matchScore").value}${subtype}`);
         resultList("matchOut", result.results, "לא נמצאו שותפים. ודא שהקובץ נותח ושיש סאונדים מהתפקיד שנבחר.");
@@ -492,7 +502,7 @@
     $("similarBtn").onclick = async () => {
       try {
         const seed = await resolveSeed();
-        $("seedInfo").textContent = `${seed.name} · ${text(seed.role)}/${text(seed.subtype)}`;
+        $("seedInfo").textContent = `${seed.name} · ${seed.role || "—"}/${seed.subtype || "—"}`;
         const result = await api(`/similar?file_id=${seed.file_id}`);
         resultList("matchOut", result.results, "לא נמצאו סאונדים דומים.");
       } catch (err) { showError("matchOut", err); }
@@ -520,7 +530,7 @@
     $("reportBtn").onclick = async () => {
       try {
         const result = await api("/project?lang=he&path=" + encodeURIComponent(chosenProject()) + refreshFlag());
-        const lines = (result.lines || []).map((line) => `<div>${line}</div>`).join("");
+        const lines = (result.lines || []).map((line) => `<div>${escapeHtml(line)}</div>`).join("");
         $("projectOut").innerHTML = lines;
         [["projectBasses", result.basses, "באסים"], ["projectMelodies", result.melodies, "מלודיות באותו סולם"], ["projectKicks", result.kicks, "קיקים חלופיים"]].forEach(([id, items, title]) => {
           const heading = document.createElement("h3");
@@ -537,16 +547,16 @@
     $("dnaBtn").onclick = async () => {
       try {
         const dna = await api("/dna?path=" + encodeURIComponent(chosenProject()) + refreshFlag());
-        const roles = Object.entries(dna.role_breakdown || {}).map(([role, n]) => `${role} ${n}`).join(", ");
-        $("projectOut").innerHTML = `<pre>${dna.fingerprint || ""}
-${dna.genre || ""} · ${dna.mood || ""} · ${dna.bpm || "?"} BPM · ${dna.key || ""} · אנרגיה ${dna.energy ?? "—"}
-כלים: ${(dna.instrument_list || []).join(", ") || "—"}
-פלאגינים: ${(dna.plugin_list || []).join(", ") || "—"}
-פריסטים: ${(dna.preset_list || []).join(", ") || "—"}
-סמפלים: ${(dna.sample_list || []).join(", ") || "—"}
-שרשראות: ${(dna.chains || []).join(" | ") || "—"}
+        const roles = Object.entries(dna.role_breakdown || {}).map(([role, n]) => `${escapeHtml(role)} ${escapeHtml(n)}`).join(", ");
+        $("projectOut").innerHTML = `<pre>${escapeHtml(dna.fingerprint || "")}
+${escapeHtml(dna.genre || "")} · ${escapeHtml(dna.mood || "")} · ${escapeHtml(dna.bpm || "?")} BPM · ${escapeHtml(dna.key || "")} · אנרגיה ${escapeHtml(dna.energy ?? "—")}
+כלים: ${escapeHtml((dna.instrument_list || []).join(", ") || "—")}
+פלאגינים: ${escapeHtml((dna.plugin_list || []).join(", ") || "—")}
+פריסטים: ${escapeHtml((dna.preset_list || []).join(", ") || "—")}
+סמפלים: ${escapeHtml((dna.sample_list || []).join(", ") || "—")}
+שרשראות: ${escapeHtml((dna.chains || []).join(" | ") || "—")}
 תפקידים: ${roles || "—"}
-${(dna.notes || []).join("\n")}</pre>`;
+${escapeHtml((dna.notes || []).join("\n"))}</pre>`;
       } catch (err) { showError("projectOut", err); }
     };
 
@@ -568,11 +578,11 @@ ${(dna.notes || []).join("\n")}</pre>`;
         const kicks = (result.kicks || []).map((item) => `<div class="item">קיק ${text(item.name)} · ${text(item.subtype)}</div>`).join("");
         const leads = (result.leads || []).map((item) => `<div class="item">ליד ${text(item.name)} · ${text(item.key)}</div>`).join("");
         $("suggestOut").innerHTML = `<p>${text(result.bpm)} BPM · ${text(result.key)} · ${text(result.instrument)}</p>
-          <p>${(result.chain || []).join(" → ") || "אין שרשרת"}</p>
+          <p>${escapeHtml((result.chain || []).join(" → ") || "אין שרשרת")}</p>
           <h3>זוגות קיק ובאס</h3>${pairs || "<p class='muted'>אין זוג מעל סף ההתאמה. מוצגים הקיקים שנמצאו.</p>"}
           <h3>קיקים</h3>${kicks || "<p class='muted'>אין קיק מתאים בספרייה.</p>"}
           <h3>לידים באותו סולם</h3>${leads || "<p class='muted'>אין ליד באותו סולם.</p>"}
-          ${(result.why || []).map((line) => `<div class="muted">${hebrewWhy(line)}</div>`).join("")}`;
+          ${(result.why || []).map((line) => `<div class="muted">${escapeHtml(hebrewWhy(line))}</div>`).join("")}`;
       } catch (err) { showError("suggestOut", err); }
     };
 

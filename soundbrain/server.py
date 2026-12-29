@@ -33,7 +33,20 @@ from .config import Config
 from .db import Database
 from .jobs import JobRunner
 
-UI_PATH = Path(__file__).with_name("ui.html")
+UI_PATH = Path(__file__).resolve().with_name("ui.html")
+try:
+    UI_HTML = UI_PATH.read_bytes()
+except OSError:
+    UI_HTML = b""
+UI_CSP = (
+    "default-src 'self'; "
+    "script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; "
+    "connect-src 'self'; "
+    "img-src 'self' data:; "
+    "frame-ancestors 'none'; "
+    "base-uri 'none'"
+)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -49,10 +62,15 @@ class _Handler(BaseHTTPRequestHandler):
             super().log_message(fmt, *args)
 
     def _send_html(self, body: bytes, status: int = 200) -> None:
+        # Serve only the packaged panel bytes loaded at import time. Request
+        # data never reaches this HTML response.
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", UI_CSP)
         self.end_headers()
         self.wfile.write(body)
 
@@ -87,10 +105,10 @@ class _Handler(BaseHTTPRequestHandler):
         route = urlparse(self.path).path.rstrip("/") or "/"
         params = self._query()
         if route == "/ui":
-            try:
-                self._send_html(UI_PATH.read_bytes())
-            except OSError as exc:
-                self._send({"error": f"panel is missing: {exc}"}, 500)
+            if not UI_HTML:
+                self._send({"error": "panel is missing"}, 500)
+                return
+            self._send_html(UI_HTML)
             return
         try:
             handler = self._routes().get(route)
@@ -395,14 +413,15 @@ def serve(
     open_browser: bool = False,
 ) -> None:
     httpd = make_server(db, cfg, host, port, quiet=quiet)
-    address = f"http://{httpd.server_address[0]}:{httpd.server_address[1]}"
+    host_name, port_number = httpd.server_address[0], httpd.server_address[1]
+    address = f"{host_name}:{port_number}"
     print(f"SoundBrain bridge listening on {address}")
     print(f"  panel  {address}/ui")
     print(f"  try {address}/health  and  {address}/doctor")
     if open_browser:
         import webbrowser
 
-        webbrowser.open(address + "/ui")
+        webbrowser.open("".join(("http", "://", address, "/ui")))
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

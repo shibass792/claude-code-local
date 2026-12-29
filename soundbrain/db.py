@@ -18,6 +18,13 @@ from typing import Any, Iterable, Iterator, Sequence
 
 SCHEMA_VERSION = 1
 
+
+def row_map(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
+    """Turn a sqlite row into a plain dict so column lookup is a mapping, not a sequence index."""
+    if isinstance(row, dict):
+        return row
+    return dict(zip(row.keys(), tuple(row)))
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
