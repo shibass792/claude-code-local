@@ -11,8 +11,10 @@ import json
 import os
 import platform
 import shutil
+import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -257,6 +259,21 @@ def _http_ok(url: str, timeout: float = 1.5) -> tuple[bool, str]:
         return False, _short_reason(str(exc))
 
 
+def _port_taken(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(0.4)
+        return sock.connect_ex((HOST, port)) == 0
+
+
+def _service_status(port: int, expect: str) -> tuple[bool, str]:
+    up, body = _http_ok(f"http://{HOST}:{port}/health")
+    if up and expect in body:
+        return True, body
+    if _port_taken(port):
+        return False, f"פורט {port} תפוס, והשירות הצפוי לא עונה"
+    return False, body
+
+
 def _mlx_python() -> Path | None:
     bindir = Path.home() / ".local" / "mlx-server" / "bin"
     for name in ("python3", "python"):
@@ -298,8 +315,8 @@ def _routes() -> str:
 
 
 def status_payload() -> dict:
-    router_up, router_body = _http_ok("http://127.0.0.1:4010/health")
-    proxy_up, proxy_body = _http_ok("http://127.0.0.1:4000/health")
+    router_up, router_body = _service_status(4010, "one-ai")
+    proxy_up, proxy_body = _service_status(4000, "ok")
     return {
         "python": platform.python_version(),
         "machine": platform.machine(),
@@ -540,17 +557,28 @@ def open_browser(url: str) -> None:
     webbrowser.open(url)
 
 
+def _log_path(name: str) -> Path:
+    folder = Path(tempfile.gettempdir())
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / name
+
+
+def _spawn_detached(args: list[str], log) -> None:
+    kwargs: dict = {"stdout": log, "stderr": subprocess.STDOUT}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS
+        kwargs["close_fds"] = True
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(args, **kwargs)
+
+
 def ensure_panel_server() -> None:
     if panel_responds():
         return
-    log_path = Path(os.environ.get("TMPDIR", "/tmp")) / "claude-local-panel.log"
+    log_path = _log_path("claude-local-panel.log")
     with log_path.open("a", encoding="utf-8") as log:
-        subprocess.Popen(
-            [sys.executable, str(Path(__file__).resolve())],
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        _spawn_detached([sys.executable, str(Path(__file__).resolve())], log)
     for _ in range(40):
         if panel_responds():
             return
@@ -559,21 +587,18 @@ def ensure_panel_server() -> None:
 
 
 def router_responds() -> bool:
-    up, _body = _http_ok("http://127.0.0.1:4010/health", timeout=1)
+    up, _body = _service_status(4010, "one-ai")
     return up
 
 
 def ensure_router() -> None:
     if router_responds() or not ROUTER.is_file():
         return
-    log_path = Path(os.environ.get("TMPDIR", "/tmp")) / "claude-local-router.log"
+    if _port_taken(4010):
+        return
+    log_path = _log_path("claude-local-router.log")
     with log_path.open("a", encoding="utf-8") as log:
-        subprocess.Popen(
-            [sys.executable, str(ROUTER)],
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
+        _spawn_detached([sys.executable, str(ROUTER)], log)
     for _ in range(40):
         if router_responds():
             return
