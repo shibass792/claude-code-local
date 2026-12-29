@@ -36,11 +36,19 @@ soundbrain serve                      # local HTTP bridge on 127.0.0.1:8770
 
 ## Install
 
+Run these from the repository folder, or install the package first. From
+`C:\Users\shiba` the files are not on the path, and Python reports
+`No module named soundbrain`.
+
 ```bash
 pip install -r requirements-soundbrain.txt
+pip install -e .
 python -m soundbrain init
 python -m soundbrain doctor
 ```
+
+On Windows, from any folder, the steps in
+[`docs/SOUNDBRAIN-START.md`](SOUNDBRAIN-START.md) download the branch and install it.
 
 On Windows, double-click `launchers\SoundBrain.cmd`. It installs the requirements,
 detects the drives, and opens the local panel at `http://127.0.0.1:8770/ui`.

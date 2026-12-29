@@ -908,11 +908,16 @@ bash ~/NarrateClaude/narrative-claude.sh
 
 ```bash
 pip install -r requirements-soundbrain.txt
+pip install -e .                   # so `python -m soundbrain` works from any folder
 python -m soundbrain init          # detects your drives and decoders
 python -m soundbrain doctor        # what is ready, and the next command
 python -m soundbrain pipeline      # scan → analyse → parse projects → learn
 python -m soundbrain serve --open  # local panel at http://127.0.0.1:8770/ui
 ```
+
+These commands must run from the repository folder, or after `pip install -e .`.
+From a home folder such as `C:\Users\shiba` they fail with `No module named soundbrain`.
+Windows download and install steps: [docs/SOUNDBRAIN-START.md](docs/SOUNDBRAIN-START.md).
 
 On Windows, `launchers\SoundBrain.cmd` does that install and opens the panel.
 After that the engine runs on the machine alone: scan, search, and project
