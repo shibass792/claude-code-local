@@ -9,6 +9,10 @@ const { requestJson, sleep } = require('./http-json');
 
 const DEFAULT_GRAPH = 'https://graph.facebook.com/v21.0';
 
+/** Meta allows IG Reels containers several minutes; ~30s was causing false failures. */
+const DEFAULT_IG_POLL_INTERVAL_MS = Number(process.env.META_IG_POLL_INTERVAL_MS || 4000);
+const DEFAULT_IG_POLL_TIMEOUT_MS = Number(process.env.META_IG_POLL_TIMEOUT_MS || 300000);
+
 function buildCaption(campaign) {
   const parts = [campaign.captionEn || campaign.captionHe || campaign.title || '']
     .concat(campaign.hashtags ? [campaign.hashtags] : [])
@@ -16,28 +20,63 @@ function buildCaption(campaign) {
   return parts.join('\n\n').trim();
 }
 
-async function waitForIgContainer(containerId, accessToken, { request = requestJson, graphBase = DEFAULT_GRAPH, maxAttempts = 20 } = {}) {
-  for (let i = 0; i < maxAttempts; i += 1) {
+function isTransientIgPollFailure(res) {
+  const status = Number(res?.status) || 0;
+  return status === 0 || status === 429 || status >= 500;
+}
+
+/**
+ * Poll an Instagram media container until FINISHED (or ERROR/EXPIRED/timeout).
+ * Transient Graph blips (5xx/429) retry within the timeout budget; hard 4xx fail fast.
+ */
+async function waitForIgContainer(
+  containerId,
+  accessToken,
+  {
+    request = requestJson,
+    graphBase = DEFAULT_GRAPH,
+    pollIntervalMs = DEFAULT_IG_POLL_INTERVAL_MS,
+    pollTimeoutMs = DEFAULT_IG_POLL_TIMEOUT_MS,
+    sleepFn = sleep,
+    now = Date.now,
+  } = {}
+) {
+  const startedAt = now();
+  let lastError = null;
+  let lastStatus = null;
+
+  for (;;) {
     const res = await request('GET', `${graphBase}/${containerId}`, {
       query: { fields: 'status_code,status', access_token: accessToken },
     });
+
     if (!res.ok) {
+      lastError = res.body?.error?.message || `IG container poll failed (${res.status})`;
+      if (!isTransientIgPollFailure(res)) {
+        return { ok: false, error: lastError, raw: res.body };
+      }
+    } else {
+      const code = res.body?.status_code || res.body?.status;
+      lastStatus = code;
+      if (code === 'FINISHED' || code === 'PUBLISHED') {
+        return { ok: true, status: code, raw: res.body };
+      }
+      if (code === 'ERROR' || code === 'EXPIRED') {
+        return { ok: false, error: `IG container ${code}`, raw: res.body };
+      }
+    }
+
+    if (now() - startedAt > pollTimeoutMs) {
       return {
         ok: false,
-        error: res.body?.error?.message || `IG container poll failed (${res.status})`,
-        raw: res.body,
+        error:
+          lastError ||
+          `IG container timed out waiting for FINISHED (last=${lastStatus || 'unknown'})`,
+        raw: null,
       };
     }
-    const code = res.body?.status_code || res.body?.status;
-    if (code === 'FINISHED' || code === 'PUBLISHED') {
-      return { ok: true, status: code, raw: res.body };
-    }
-    if (code === 'ERROR' || code === 'EXPIRED') {
-      return { ok: false, error: `IG container ${code}`, raw: res.body };
-    }
-    await sleep(1500);
+    await sleepFn(pollIntervalMs);
   }
-  return { ok: false, error: 'IG container timed out waiting for FINISHED' };
 }
 
 async function publishInstagramReel(campaign, mediaUrl, cfg, { request = requestJson, graphBase = DEFAULT_GRAPH } = {}) {
@@ -126,7 +165,10 @@ async function publishFacebookVideo(campaign, mediaUrl, cfg, { request = request
 
 module.exports = {
   DEFAULT_GRAPH,
+  DEFAULT_IG_POLL_INTERVAL_MS,
+  DEFAULT_IG_POLL_TIMEOUT_MS,
   buildCaption,
+  isTransientIgPollFailure,
   waitForIgContainer,
   publishInstagramReel,
   publishFacebookVideo,

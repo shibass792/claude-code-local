@@ -9,6 +9,9 @@ const http = require('node:http');
 const https = require('node:https');
 const { URL } = require('node:url');
 
+/** Overall HTTP deadline for live /v1/publish (IG/FB/TT polls can take minutes). */
+const DEFAULT_LIVE_TIMEOUT_MS = 900000;
+
 function isLoopbackHost(hostname) {
   const host = String(hostname || '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]';
@@ -190,7 +193,9 @@ async function forwardApprovedCampaign(campaign, platforms, cfg = {}) {
 
   const token = cfg.sharedToken || '';
   const live = Boolean(cfg.preferLive || cfg.live);
-  const timeoutMs = live ? cfg.liveTimeoutMs || 120000 : cfg.timeoutMs || 8000;
+  // Live Graph/TikTok polls can take several minutes per platform; 120s aborted the
+  // client while the server kept posting → false FAILED + retry double-posts.
+  const timeoutMs = live ? cfg.liveTimeoutMs || DEFAULT_LIVE_TIMEOUT_MS : cfg.timeoutMs || 8000;
   const payload = {
     campaign: {
       id: campaign.id,
@@ -232,6 +237,7 @@ async function forwardApprovedCampaign(campaign, platforms, cfg = {}) {
 }
 
 module.exports = {
+  DEFAULT_LIVE_TIMEOUT_MS,
   probePublishServer,
   forwardApprovedCampaign,
   postJson,

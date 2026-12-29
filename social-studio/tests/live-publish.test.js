@@ -13,11 +13,19 @@ const {
   STAGING_DIR,
 } = require('../publish-server/lib/media');
 const { requestJson } = require('../publish-server/lib/http-json');
-const { buildCaption, publishInstagramReel } = require('../publish-server/lib/meta-publish');
+const {
+  buildCaption,
+  publishInstagramReel,
+  waitForIgContainer,
+  DEFAULT_IG_POLL_TIMEOUT_MS,
+} = require('../publish-server/lib/meta-publish');
 const { buildTitle, publishTikTokPullFromUrl } = require('../publish-server/lib/tiktok-publish');
 const { runLivePublish } = require('../publish-server/lib/live-publish');
 const publishServer = require('../publish-server/server');
-const { forwardApprovedCampaign } = require('../modules/publish-client');
+const {
+  forwardApprovedCampaign,
+  DEFAULT_LIVE_TIMEOUT_MS,
+} = require('../modules/publish-client');
 
 describe('media staging', () => {
   it('stages a local file and resolves HTTPS mediaBaseUrl', () => {
@@ -82,6 +90,77 @@ describe('meta + tiktok helpers', () => {
     assert.equal(res.ok, true);
     assert.equal(res.mediaId, 'media_99');
     assert.ok(step >= 3);
+  });
+
+  it('keeps a multi-minute IG container poll budget by default', () => {
+    assert.ok(DEFAULT_IG_POLL_TIMEOUT_MS >= 300000);
+  });
+
+  it('keeps a live client deadline that outlasts Graph poll budgets', () => {
+    assert.ok(DEFAULT_LIVE_TIMEOUT_MS >= DEFAULT_IG_POLL_TIMEOUT_MS);
+    assert.ok(DEFAULT_LIVE_TIMEOUT_MS >= 600000);
+  });
+
+  it('retries transient IG container poll failures until FINISHED', async () => {
+    const statuses = [
+      { ok: false, status: 503, body: { error: { message: 'blip' } } },
+      { ok: true, status: 200, body: { status_code: 'IN_PROGRESS' } },
+      { ok: true, status: 200, body: { status_code: 'FINISHED' } },
+    ];
+    let i = 0;
+    const request = async () => statuses[i++];
+    let t = 0;
+    const ready = await waitForIgContainer('c1', 'tok', {
+      request,
+      pollIntervalMs: 1,
+      pollTimeoutMs: 60_000,
+      sleepFn: async () => {},
+      now: () => {
+        t += 1;
+        return t;
+      },
+    });
+    assert.equal(ready.ok, true);
+    assert.equal(ready.status, 'FINISHED');
+    assert.equal(i, 3);
+  });
+
+  it('fails fast on non-transient IG container poll errors', async () => {
+    const request = async () => ({
+      ok: false,
+      status: 400,
+      body: { error: { message: 'bad token' } },
+    });
+    const ready = await waitForIgContainer('c1', 'tok', {
+      request,
+      pollIntervalMs: 1,
+      pollTimeoutMs: 60_000,
+      sleepFn: async () => {},
+    });
+    assert.equal(ready.ok, false);
+    assert.match(ready.error, /bad token/);
+  });
+
+  it('times out when IG container stays IN_PROGRESS past the budget', async () => {
+    const request = async () => ({
+      ok: true,
+      status: 200,
+      body: { status_code: 'IN_PROGRESS' },
+    });
+    let t = 0;
+    const ready = await waitForIgContainer('c1', 'tok', {
+      request,
+      pollIntervalMs: 1,
+      pollTimeoutMs: 10,
+      sleepFn: async () => {},
+      now: () => {
+        const cur = t;
+        t += 5;
+        return cur;
+      },
+    });
+    assert.equal(ready.ok, false);
+    assert.match(ready.error, /timed out/);
   });
 
   it('publishes TikTok inbox pull-from-url via mock', async () => {
