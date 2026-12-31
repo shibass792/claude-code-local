@@ -11,6 +11,16 @@ const { requestJson, ApiError } = require("./http");
 
 const REFRESH_WINDOW_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const FB_VIDEO_FAILED = new Set(["error", "expired"]);
+
+/** Normalize Graph video status payloads to a single video_status string. */
+function facebookVideoStatus(data) {
+  if (!data || typeof data !== "object") return null;
+  if (data.status && typeof data.status === "object") {
+    return data.status.video_status || null;
+  }
+  return data.video_status || null;
+}
 
 class MetaPublisher {
   constructor({ config, vault, logger = null, fetchImpl = null, sleep = null } = {}) {
@@ -112,6 +122,31 @@ class MetaPublisher {
     );
   }
 
+  /**
+   * POST /{page-id}/videos returns an id before encoding finishes. Poll until
+   * status.video_status is ready so we never mark the campaign PUBLISHED while
+   * Graph still reports error/expired.
+   */
+  async #awaitFacebookVideo(videoId, accessToken) {
+    const { statusPollIntervalMs, statusPollTimeoutMs } = this.config.publish;
+    const deadline = Date.now() + statusPollTimeoutMs;
+
+    while (Date.now() < deadline) {
+      const params = new URLSearchParams({ access_token: accessToken, fields: "status" });
+      const { data } = await this.#request(`${this.base}/${videoId}?${params}`);
+      const status = facebookVideoStatus(data);
+
+      if (status === "ready") return data;
+      if (FB_VIDEO_FAILED.has(status)) {
+        throw new ApiError(`Facebook could not process the video: ${status}`, { data });
+      }
+      await this.sleep(statusPollIntervalMs);
+    }
+    throw new ApiError(
+      `Facebook did not finish processing within ${Math.round(statusPollTimeoutMs / 1000)}s`
+    );
+  }
+
   async publishInstagramReel({ videoUrl, caption, shareToFeed = true }) {
     const entry = await this.ensureToken();
     if (!entry.igUserId) {
@@ -167,6 +202,8 @@ class MetaPublisher {
     });
     if (!data || !data.id) throw new ApiError("Facebook did not return a video id", { data });
 
+    await this.#awaitFacebookVideo(data.id, token);
+
     return {
       platform: "facebook",
       id: data.id,
@@ -181,4 +218,4 @@ class MetaPublisher {
   }
 }
 
-module.exports = { MetaPublisher, REFRESH_WINDOW_DAYS };
+module.exports = { MetaPublisher, REFRESH_WINDOW_DAYS, facebookVideoStatus, FB_VIDEO_FAILED };

@@ -51,6 +51,8 @@ const META_ROUTES = [
   [/\/media(\?|$)/, () => ({ data: { id: "container_1" } })],
   [/\/container_1\?/, () => ({ data: { status_code: "FINISHED" } })],
   [/\/videos(\?|$)/, () => ({ data: { id: "fb_video_1" } })],
+  // POST /videos returns an id before encoding finishes; success waits on this.
+  [/\/fb_video_1\?/, () => ({ data: { status: { video_status: "ready" } } })],
   [/\/oauth\/access_token/, () => ({ data: { access_token: "refreshed-token", expires_in: 5184000 } })],
   [/\/me\?/, () => ({ data: { id: "1", name: "ShiBass" } })],
 ];
@@ -220,9 +222,28 @@ describe("Facebook", () => {
     const result = await makePublisher().publish(campaign.id);
 
     assert.equal(result.success, true);
-    const post = calls.find((c) => c.url.includes("/videos"));
+    const post = calls.find((c) => c.url.includes("/videos") && c.method === "POST");
     assert.match(post.body.file_url, /feed\.mp4$/);
     assert.equal(post.body.description.includes("#psytrance"), true);
+    assert.ok(
+      calls.some((c) => c.method === "GET" && c.url.includes("/fb_video_1")),
+      "must poll video_status before claiming success"
+    );
+  });
+
+  test("a video that Graph reports as error fails the publish", async () => {
+    const campaign = await approvedCampaign({ platforms: ["facebook"] });
+    const publisher = makePublisher({
+      fetchImpl: fakeApi([
+        [/\/videos(\?|$)/, () => ({ data: { id: "fb_video_1" } })],
+        [/\/fb_video_1\?/, () => ({ data: { status: { video_status: "error" } } })],
+      ]),
+    });
+
+    const result = await publisher.publish(campaign.id);
+    assert.equal(result.success, false);
+    assert.match(result.error, /error/);
+    assert.equal(queue.get(campaign.id).status, STATUS.PUBLISH_FAILED);
   });
 });
 
