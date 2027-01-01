@@ -133,6 +133,57 @@ test('missing TikTok credentials fail without claiming success', async () => {
   });
 });
 
+test('TikTok resumePublishId skips init and only polls status', async (t) => {
+  await withEnv(
+    {
+      TIKTOK_ACCESS_TOKEN: 'token',
+      TIKTOK_CLIENT_KEY: 'key',
+      TIKTOK_PUBLISH_MODE: 'draft',
+      TIKTOK_POLL_INTERVAL_MS: '1',
+      TIKTOK_POLL_TIMEOUT_MS: '50',
+    },
+    async () => {
+      const axios = require('axios');
+      const calls = [];
+      const postMock = t.mock.method(axios, 'post', async (url, body) => {
+        calls.push({ url, body });
+        if (String(url).includes('creator_info')) {
+          return { data: { error: { code: 'ok' }, data: { creator_username: 'artist' } } };
+        }
+        if (String(url).includes('status/fetch')) {
+          return {
+            data: {
+              error: { code: 'ok' },
+              data: { status: 'SEND_TO_USER_INBOX', publicaly_available_post_id: [] },
+            },
+          };
+        }
+        throw new Error(`unexpected TikTok URL ${url}`);
+      });
+
+      try {
+        const result = await tiktok.publishTikTokVideo({
+          videoUrl: 'https://cdn.example/video.mp4',
+          caption: 'caption',
+          resumePublishId: 'v_existing_99',
+        });
+
+        assert.equal(result.success, true);
+        assert.equal(result.publishId, 'v_existing_99');
+        assert.equal(
+          calls.some((call) => String(call.url).includes('/inbox/video/init')),
+          false,
+          'resume must not call init again',
+        );
+        assert.ok(calls.some((call) => String(call.url).includes('status/fetch')));
+        assert.equal(calls.find((call) => String(call.url).includes('status/fetch')).body.publish_id, 'v_existing_99');
+      } finally {
+        postMock.mock.restore();
+      }
+    },
+  );
+});
+
 test('formatFacebookPermalink avoids duplicating https://www.facebook.com', () => {
   assert.equal(
     meta.formatFacebookPermalink('/page/videos/123'),

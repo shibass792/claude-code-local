@@ -2,7 +2,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '../config/.env
 
 const fs = require('fs');
 const path = require('path');
-const { createTemporaryPublicUrl } = require('./tunnel');
+const tunnel = require('./tunnel');
 const metaPublisher = require('./publishers/meta');
 const tiktokPublisher = require('./publishers/tiktok');
 const ai = require('./ai');
@@ -221,42 +221,118 @@ async function createCampaignFromAudio({
   return { campaign, render, aiError };
 }
 
+/**
+ * Platforms that already succeeded on an earlier attempt must not be sent
+ * again when the operator retries a partial failure — that duplicates live posts.
+ */
+function alreadyPublishedSet(campaign) {
+  return new Set(
+    (campaign.publishedPlatforms || [])
+      .map((name) => String(name || '').toLowerCase().trim())
+      .filter(Boolean),
+  );
+}
+
+function skippedAlreadyPublished(platform) {
+  return {
+    platform,
+    success: true,
+    skippedAsAlreadyPublished: true,
+    note: 'Already published on a previous attempt — not sent again',
+  };
+}
+
 async function publishToPlatforms(campaign, publicVideoUrl, onProgress) {
   const caption = buildCaption(campaign);
   const results = [];
   const platforms = campaign.platforms ?? [];
+  const alreadyPublished = alreadyPublishedSet(campaign);
 
   if (platforms.includes('instagram')) {
-    results.push(
-      await metaPublisher.publishInstagramReel({
-        videoUrl: publicVideoUrl,
-        caption,
-        onProgress: (p) => onProgress?.({ platform: 'instagram', ...p }),
-      }),
-    );
+    if (alreadyPublished.has('instagram')) {
+      results.push(skippedAlreadyPublished('instagram'));
+    } else {
+      results.push(
+        await metaPublisher.publishInstagramReel({
+          videoUrl: publicVideoUrl,
+          caption,
+          onProgress: (p) => onProgress?.({ platform: 'instagram', ...p }),
+        }),
+      );
+    }
   }
 
   if (platforms.includes('facebook')) {
-    results.push(
-      await metaPublisher.publishFacebookVideo({
-        videoUrl: publicVideoUrl,
-        caption,
-        onProgress: (p) => onProgress?.({ platform: 'facebook', ...p }),
-      }),
-    );
+    if (alreadyPublished.has('facebook')) {
+      results.push(skippedAlreadyPublished('facebook'));
+    } else {
+      results.push(
+        await metaPublisher.publishFacebookVideo({
+          videoUrl: publicVideoUrl,
+          caption,
+          onProgress: (p) => onProgress?.({ platform: 'facebook', ...p }),
+        }),
+      );
+    }
   }
 
   if (platforms.includes('tiktok')) {
-    results.push(
-      await tiktokPublisher.publishTikTokVideo({
-        videoUrl: publicVideoUrl,
-        caption,
-        onProgress: (p) => onProgress?.({ platform: 'tiktok', ...p }),
-      }),
-    );
+    if (alreadyPublished.has('tiktok')) {
+      results.push(skippedAlreadyPublished('tiktok'));
+    } else {
+      results.push(
+        await tiktokPublisher.publishTikTokVideo({
+          videoUrl: publicVideoUrl,
+          caption,
+          resumePublishId: campaign.pendingPublishes?.tiktok?.publishId || null,
+          onProgress: (p) => onProgress?.({ platform: 'tiktok', ...p }),
+        }),
+      );
+    }
   }
 
   return results;
+}
+
+/**
+ * Persist per-platform progress on the queued campaign so a retry can skip
+ * winners and resume a timed-out TikTok publish_id instead of re-initing.
+ */
+function recordPublishProgress(campaignId, results) {
+  const queue = getPendingQueue();
+  const index = queue.findIndex((item) => item.id === campaignId);
+  if (index < 0) return null;
+
+  const item = { ...queue[index] };
+  const published = alreadyPublishedSet(item);
+  const pending = { ...(item.pendingPublishes || {}) };
+
+  for (const result of results) {
+    if (!result || result.skippedAsAlreadyPublished) continue;
+    const platform = String(result.platform || '').toLowerCase();
+
+    if (result.success) {
+      published.add(platform);
+      delete pending[platform];
+      continue;
+    }
+
+    if (platform === 'tiktok' && result.timedOut && result.publishId) {
+      pending.tiktok = {
+        publishId: result.publishId,
+        mode: result.mode || null,
+        updatedAt: new Date().toISOString(),
+      };
+    } else if (platform === 'tiktok') {
+      delete pending.tiktok;
+    }
+  }
+
+  item.publishedPlatforms = [...published];
+  item.pendingPublishes = pending;
+  queue[index] = item;
+  savePendingQueue(queue);
+  return item;
 }
 
 /** Collect the permalinks the APIs actually returned. */
@@ -326,7 +402,7 @@ async function publishCampaign(campaignData, { onProgress } = {}) {
   try {
     onProgress?.({ stage: 'tunnel' });
     // Tunnel resolves and serves only a sanitized path under an allowed root.
-    tunnelHandle = await createTemporaryPublicUrl(campaignData.videoPath);
+    tunnelHandle = await tunnel.createTemporaryPublicUrl(campaignData.videoPath);
     const publicVideoUrl = tunnelHandle.url;
 
     const needsPublic = platforms.some((platform) => PLATFORMS_REQUIRING_PUBLIC_URL.has(platform));
@@ -349,8 +425,12 @@ async function publishCampaign(campaignData, { onProgress } = {}) {
     const urls = collectUrls(results);
 
     // Only clear the queue when every selected platform really accepted the post.
+    // On a partial failure, remember which platforms already won so a retry
+    // cannot double-post them, and keep any TikTok publish_id for resume.
     if (allSucceeded) {
       rejectCampaign(campaignData.id);
+    } else {
+      recordPublishProgress(campaignData.id, results);
     }
 
     const entry = {
@@ -477,6 +557,8 @@ module.exports = {
   mergeApprovedCampaign,
   publishApprovedCampaign,
   collectUrls,
+  publishToPlatforms,
+  recordPublishProgress,
   publishCampaign,
   getPublishHistory,
   getConnectionHealth,

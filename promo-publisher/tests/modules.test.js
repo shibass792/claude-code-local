@@ -376,6 +376,98 @@ test('tunnel startStaticServer serves percent-encoded filenames with Content-Len
   }
 });
 
+test('partial publish remembers winners so a retry cannot double-post them', async (t) => {
+  const metaPublisher = require('../modules/publishers/meta');
+  const tiktokPublisher = require('../modules/publishers/tiktok');
+  const tunnelMod = require('../modules/tunnel');
+  const { ROOT } = require('../modules/store');
+
+  const rootRelative = 'output/renders/partial-retry.mp4';
+  const rootVideo = path.join(ROOT, rootRelative);
+  fs.mkdirSync(path.dirname(rootVideo), { recursive: true });
+  fs.writeFileSync(rootVideo, Buffer.alloc(64, 1));
+
+  writeJson(PENDING_DB, [
+    {
+      id: 'partial1',
+      title: 'Partial',
+      watched: true,
+      platforms: ['instagram', 'tiktok'],
+      videoPath: rootRelative,
+    },
+  ]);
+  writeJson(PUBLISH_RESULTS, []);
+
+  let igCalls = 0;
+  let ttCalls = 0;
+  const ttResumeIds = [];
+
+  const igMock = t.mock.method(metaPublisher, 'publishInstagramReel', async () => {
+    igCalls += 1;
+    return { platform: 'instagram', success: true, url: 'https://instagram.com/reel/ONE' };
+  });
+  const ttMock = t.mock.method(tiktokPublisher, 'publishTikTokVideo', async (args = {}) => {
+    ttCalls += 1;
+    ttResumeIds.push(args.resumePublishId || null);
+    return { platform: 'tiktok', success: false, error: 'inbox rejected' };
+  });
+  const tunnelMock = t.mock.method(tunnelMod, 'createTemporaryPublicUrl', async () => ({
+    url: 'https://example.trycloudflare.com/clip.mp4',
+    mode: 'test',
+    close: async () => {},
+  }));
+
+  try {
+    await withEnv({ PUBLISH_DRY_RUN: undefined }, async () => {
+      const first = await approval.publishApprovedCampaign('partial1');
+
+      assert.equal(first.success, false);
+      assert.equal(first.partial, true);
+      assert.equal(igCalls, 1);
+      assert.equal(ttCalls, 1);
+
+      const queued = approval.getPendingCampaign('partial1');
+      assert.ok(queued, 'failed campaign stays queued');
+      assert.deepEqual(queued.publishedPlatforms, ['instagram']);
+
+      const second = await approval.publishApprovedCampaign('partial1');
+
+      assert.equal(second.success, false);
+      assert.equal(igCalls, 1, 'instagram must not be posted a second time');
+      assert.equal(ttCalls, 2, 'tiktok is retried');
+      assert.ok(
+        second.results.some((row) => row.platform === 'instagram' && row.skippedAsAlreadyPublished),
+        'instagram result is marked as already published',
+      );
+      assert.equal(ttResumeIds[1], null);
+    });
+  } finally {
+    igMock.mock.restore();
+    ttMock.mock.restore();
+    tunnelMock.mock.restore();
+    fs.rmSync(rootVideo, { force: true });
+  }
+});
+
+test('recordPublishProgress stores a TikTok publish_id after a poll timeout', () => {
+  writeJson(PENDING_DB, [
+    { id: 'tt_timeout', title: 'TT', watched: true, platforms: ['tiktok'] },
+  ]);
+
+  const updated = approval.recordPublishProgress('tt_timeout', [
+    {
+      platform: 'tiktok',
+      success: false,
+      timedOut: true,
+      publishId: 'v_pub_123',
+      mode: 'draft',
+    },
+  ]);
+
+  assert.equal(updated.pendingPublishes.tiktok.publishId, 'v_pub_123');
+  assert.deepEqual(updated.publishedPlatforms, []);
+});
+
 test.after(() => {
   fs.rmSync(TMP, { recursive: true, force: true });
 });

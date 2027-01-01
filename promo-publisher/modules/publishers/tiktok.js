@@ -152,7 +152,7 @@ async function waitForPublish(publishId, { onProgress } = {}) {
   }
 }
 
-async function publishTikTokVideo({ videoUrl, caption, onProgress }) {
+async function publishTikTokVideo({ videoUrl, caption, onProgress, resumePublishId = null }) {
   const cfg = getTikTokConfig();
   if (!isConfigured()) {
     return {
@@ -168,36 +168,44 @@ async function publishTikTokVideo({ videoUrl, caption, onProgress }) {
     onProgress?.({ stage: 'creator-info' });
     const creatorInfo = await queryCreatorInfo();
 
-    const sourceInfo = { source: 'PULL_FROM_URL', video_url: videoUrl };
+    let publishId = resumePublishId ? String(resumePublishId) : null;
 
-    // Drafts land in the user's TikTok inbox and use a different endpoint.
-    const endpoint = isDirect
-      ? `${API_BASE}/post/publish/video/init/`
-      : `${API_BASE}/post/publish/inbox/video/init/`;
-
-    const body = isDirect
-      ? {
-          post_info: {
-            title: String(caption ?? '').slice(0, 2200),
-            privacy_level: resolvePrivacyLevel(creatorInfo.privacy_level_options, cfg.publishMode),
-            disable_duet: false,
-            disable_comment: false,
-            disable_stitch: false,
-          },
-          source_info: sourceInfo,
-        }
-      : { source_info: sourceInfo };
-
-    onProgress?.({ stage: 'init', mode: cfg.publishMode });
-    const { data } = await axios.post(endpoint, body, {
-      headers: authHeaders(cfg.accessToken),
-      timeout: 60000,
-    });
-    assertOk(data);
-
-    const publishId = data.data?.publish_id;
+    // A prior attempt may have timed out after init. Resume the status poll on
+    // that publish_id — calling init again would create a duplicate post/draft.
     if (!publishId) {
-      throw new Error('TikTok did not return a publish_id');
+      const sourceInfo = { source: 'PULL_FROM_URL', video_url: videoUrl };
+
+      // Drafts land in the user's TikTok inbox and use a different endpoint.
+      const endpoint = isDirect
+        ? `${API_BASE}/post/publish/video/init/`
+        : `${API_BASE}/post/publish/inbox/video/init/`;
+
+      const body = isDirect
+        ? {
+            post_info: {
+              title: String(caption ?? '').slice(0, 2200),
+              privacy_level: resolvePrivacyLevel(creatorInfo.privacy_level_options, cfg.publishMode),
+              disable_duet: false,
+              disable_comment: false,
+              disable_stitch: false,
+            },
+            source_info: sourceInfo,
+          }
+        : { source_info: sourceInfo };
+
+      onProgress?.({ stage: 'init', mode: cfg.publishMode });
+      const { data } = await axios.post(endpoint, body, {
+        headers: authHeaders(cfg.accessToken),
+        timeout: 60000,
+      });
+      assertOk(data);
+
+      publishId = data.data?.publish_id;
+      if (!publishId) {
+        throw new Error('TikTok did not return a publish_id');
+      }
+    } else {
+      onProgress?.({ stage: 'resume', publishId, mode: cfg.publishMode });
     }
 
     onProgress?.({ stage: 'processing', publishId });
@@ -205,10 +213,12 @@ async function publishTikTokVideo({ videoUrl, caption, onProgress }) {
 
     const postId = status.publicaly_available_post_id?.[0] ?? null;
     const username = creatorInfo.creator_username;
+    const timedOut = Boolean(status.timedOut);
 
     return {
       platform: 'tiktok',
-      success: !status.timedOut,
+      success: !timedOut,
+      timedOut,
       mode: cfg.publishMode,
       publishId,
       status: status.status ?? null,
@@ -217,7 +227,7 @@ async function publishTikTokVideo({ videoUrl, caption, onProgress }) {
         postId && username
           ? `https://www.tiktok.com/@${username}/video/${postId}`
           : null,
-      ...(status.timedOut
+      ...(timedOut
         ? { error: `Still ${status.status} after ${Math.round(POLL_TIMEOUT_MS / 1000)}s` }
         : {}),
       ...(isDirect ? {} : { note: 'Uploaded to TikTok drafts — finish the post in the app' }),
