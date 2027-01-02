@@ -109,6 +109,36 @@ def test_corrupt_project_files_are_reported_not_raised(tmp_path: Path):
     assert projects.parse(broken_song).notes
 
 
+def test_corrupt_reparse_does_not_wipe_learned_project_items(db: Database, cfg: Config, tmp_path: Path):
+    """A later corrupt save must keep previously learned instruments/chains.
+
+    Regression: Ableton's parser returns an empty ParsedProject with notes on
+    hard failure, and save_project DELETEs project_items/chains before insert.
+    Re-ingesting after a DAW crash wiped the learning data for that project.
+    """
+    folder = tmp_path / "Projects"
+    path = write_als(folder / "Live Idea.als", bpm=138.0)
+    scanner.scan(db, cfg, roots=[str(folder)])
+    assert learner.ingest_projects(db, cfg)["parsed"] == 1
+
+    project = db.project_by_path(str(path))
+    assert project is not None
+    before_items = db.project_items(int(project["id"]))
+    assert len(before_items) > 0
+
+    path.write_bytes(b"definitely not gzip xml")
+    stat = path.stat()
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+    scanner.scan(db, cfg, roots=[str(folder)])
+    result = learner.ingest_projects(db, cfg)
+
+    assert result["parsed"] == 0
+    assert result["failed"] == 1
+    after = db.project_by_path(str(path))
+    assert after is not None
+    assert db.project_items(int(after["id"])) == before_items
+
+
 # ---------------------------------------------------------------------------
 # ingestion and statistics
 # ---------------------------------------------------------------------------

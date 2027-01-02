@@ -51,6 +51,14 @@ def ingest_projects(
             result = project_parsers.parse(path)
             if result is None:
                 continue
+            items = result.items()
+            # Parsers return an empty shell with notes on hard failure (corrupt
+            # .als, unreadable archive). save_project DELETEs existing items and
+            # chains first — never replace a learned project with that shell.
+            if _would_wipe_learned_project(db, int(row["id"]), result, items):
+                note = "; ".join(result.notes) if result.notes else "empty parse would wipe learned project data"
+                failures.append({"path": path, "error": note})
+                continue
             db.save_project(
                 file_id=int(row["id"]),
                 name=result.name,
@@ -58,7 +66,7 @@ def ingest_projects(
                 bpm=result.bpm,
                 key=result.musical_key,
                 modified_at=int(row["mtime_ns"]) / 1e9,
-                items=result.items(),
+                items=items,
                 chains=result.chains,
             )
             parsed += 1
@@ -76,6 +84,27 @@ def ingest_projects(
         "failures": failures[:25],
         "elapsed": round(time.time() - started, 2),
     }
+
+
+def _would_wipe_learned_project(
+    db: Database,
+    file_id: int,
+    result: Any,
+    items: list[tuple[str, str, str | None, int]],
+) -> bool:
+    """True when persisting ``result`` would delete previously learned rows."""
+    if items:
+        return False
+    existing = db.conn.execute("SELECT id FROM projects WHERE file_id=?", (file_id,)).fetchone()
+    if existing is None:
+        # First sighting of a legitimately empty project is fine to store.
+        # A hard failure with notes and nothing else should still be skipped.
+        return bool(result.notes)
+    count = db.conn.execute(
+        "SELECT COUNT(*) AS n FROM project_items WHERE project_id=?",
+        (int(existing["id"]),),
+    ).fetchone()
+    return int(count["n"] or 0) > 0
 
 
 def _cubase_backup_of_indexed_project(db: Database, path: str) -> bool:

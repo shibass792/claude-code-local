@@ -234,11 +234,16 @@ def scan(
     started = time.time()
     run_id = db.start_scan([str(t) for t in targets])
     tool_examples: dict[str, tuple[str, str]] = {}
+    # Only roots we actually walked may feed mark_missing. An unplugged drive
+    # still belongs in missing_roots for the operator, but its last_seen values
+    # were never refreshed — marking them missing would hide the whole library.
+    walked_roots: list[str] = []
 
     for root in targets:
         if not root.exists():
             stats.missing_roots.append(str(root))
             continue
+        walked_roots.append(str(root))
         for path, stat in walk(root, cfg, stats):
             rec = classify(path, root, stat)
             if rec is None:
@@ -275,7 +280,7 @@ def scan(
     for name, (kind, example) in tool_examples.items():
         db.bump_tool(name, kind, example)
 
-    stats.missing = db.mark_missing([str(t) for t in targets], started)
+    stats.missing = db.mark_missing(walked_roots, started) if walked_roots else 0
     stats.elapsed = time.time() - started
     db.commit()
     db.finish_scan(

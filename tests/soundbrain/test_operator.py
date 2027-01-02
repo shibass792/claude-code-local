@@ -22,6 +22,32 @@ def test_missing_scan_root_is_reported(db: Database, cfg: Config, tmp_path: Path
     assert stats.seen == 8
 
 
+def test_unplugged_scan_root_does_not_mass_mark_library_missing(db: Database, cfg: Config, tmp_path: Path):
+    """A configured root that is offline must not hide every file under it.
+
+    Regression: mark_missing ran for every target, including roots the walk
+    skipped. last_seen was never refreshed there, so the whole drive flipped to
+    missing=1 and vanished from missing=0 queries.
+    """
+    drive = tmp_path / "ExternalSamples"
+    drive.mkdir()
+    from soundbrain.audio.io import write_wav
+    import numpy as np
+
+    write_wav(drive / "Kick.wav", np.zeros(4410, dtype=np.float32))
+    scanner.scan(db, cfg, roots=[str(drive)])
+    assert len(db.files(kind="audio")) == 1
+    assert int(db.files(kind="audio")[0]["missing"] or 0) == 0
+
+    gone = tmp_path / "ExternalSamples-renamed-away"
+    drive.rename(gone)
+    stats = scanner.scan(db, cfg, roots=[str(drive)])
+    assert str(drive) in stats.missing_roots
+    assert stats.missing == 0
+    assert len(db.files(kind="audio")) == 1
+    assert int(db.files(kind="audio")[0]["missing"] or 0) == 0
+
+
 def test_cubase_backup_is_not_learned_as_a_second_project(tmp_path: Path, cfg: Config):
     folder = tmp_path / "Projects"
     folder.mkdir()

@@ -14,15 +14,32 @@ DEVICE_NAME_PATHS = (
     "PluginDesc/Vst3PluginInfo/Name",
     "PluginDesc/AuPluginInfo/Name",
 )
+# Match Cubase's ceiling so a hostile/huge .als cannot OOM the learner or panel.
+MAX_BYTES = 96 * 1024 * 1024
+
+
+def _read_capped(handle, limit: int = MAX_BYTES) -> bytes:
+    chunks: list[bytes] = []
+    total = 0
+    while total < limit:
+        block = handle.read(min(1024 * 1024, limit - total))
+        if not block:
+            break
+        chunks.append(block)
+        total += len(block)
+    if handle.read(1):
+        raise OSError(f"Ableton project exceeds {limit // (1024 * 1024)} MB decompressed")
+    return b"".join(chunks)
 
 
 def _read_xml(path: Path) -> ET.Element | None:
     try:
         with gzip.open(path, "rb") as handle:
-            return ET.fromstring(handle.read())
+            return ET.fromstring(_read_capped(handle))
     except (OSError, gzip.BadGzipFile, ET.ParseError):
         try:
-            return ET.fromstring(path.read_bytes())
+            with path.open("rb") as handle:
+                return ET.fromstring(_read_capped(handle))
         except (OSError, ET.ParseError):
             return None
 
